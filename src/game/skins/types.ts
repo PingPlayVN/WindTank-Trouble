@@ -32,7 +32,7 @@ export interface TankSkinStats {
   recoilScale: number;
   /** Resistance against Cryo Zone slow & freeze buildup (`0..0.65`) */
   iceResistRatio: number;
-  /** Duration multiplier for Freeze & EMP Jam debuffs (`<= 1.0`) */
+  /** Duration/pull multiplier for Freeze & Black Hole CC (`<= 1.0`) */
   ccDurationScale: number;
   /** Headlight beam distance multiplier in Night Ops modes */
   headlightRangeScale: number;

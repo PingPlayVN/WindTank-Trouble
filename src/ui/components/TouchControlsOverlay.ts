@@ -25,7 +25,7 @@ export interface LocalTouchHudStatus {
   phantomRemaining?: number;
   reaperActive: boolean;
   warpBeaconPlaced?: boolean;
-  empOrbActive?: boolean;
+  blackHoleOrbActive?: boolean;
 }
 
 // --- 1-Player Widescreen Ergonomic Landscape Geometry (Enlarged default radii + crisp map clearance!) ---
@@ -787,8 +787,8 @@ export class TouchControlsOverlay {
         ? 'shield'
         : (st.phantomRemaining ?? 0) > 0
           ? 'phantom'
-          : st.empOrbActive
-            ? 'emp'
+          : st.blackHoleOrbActive
+            ? 'blackhole'
             : null);
     const baseColor = activeSuit ? getSkillDescriptor(activeSuit).accentColor : pal.primary;
 
@@ -808,8 +808,8 @@ export class TouchControlsOverlay {
       const desc = getSkillDescriptor(activeSuit);
       let ratio = 1;
       subCopy = desc.hudShort;
-      if (st.empOrbActive) {
-        subCopy = 'BẤM KÍCH NỔ!';
+      if (st.blackHoleOrbActive) {
+        subCopy = 'MỞ HỐ ĐEN!';
       } else if (st.shieldRemaining > 0 && !st.skill) {
         ratio = Math.min(1, st.shieldRemaining / POWERUP_CONFIG.shieldDurationSec);
         subCopy = `KHIÊN ${st.shieldRemaining.toFixed(1)}s`;

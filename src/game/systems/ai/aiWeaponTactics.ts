@@ -138,7 +138,7 @@ export function evaluateAIWeaponTactics(params: AIWeaponTacticsParams): {
       mem.mineClearTimer = 0.65;
     }
   } else if (ctx.selfSkill === 'flame') {
-    const flameRange = arena.cellSize * 4.85;
+    const flameRange = arena.cellSize * 3.25;
     const angleToEnemy = Math.atan2(primaryEnemy.y - self.y, primaryEnemy.x - self.x);
     const diffEnemy = Math.abs(wrapAngleRad(angleToEnemy - self.angle));
     const clearSight = !hasWallOcclusion(
@@ -156,7 +156,7 @@ export function evaluateAIWeaponTactics(params: AIWeaponTacticsParams): {
       difficulty !== 'easy' &&
       !enemyShielded &&
       primaryEnemySteps <= 2 &&
-      distToEnemy <= arena.cellSize * 2.45 &&
+      distToEnemy <= arena.cellSize * 1.85 &&
       firstDoorway
     ) {
       const doorAng = Math.atan2(firstDoorway.y - self.y, firstDoorway.x - self.x);
@@ -521,33 +521,44 @@ export function evaluateAIWeaponTactics(params: AIWeaponTacticsParams): {
       wantFirePressed = true;
       mem.fireCooldownTimer = 0.85;
     }
-  } else if (ctx.selfSkill === 'emp') {
-    const zapR = arena.cellSize * POWERUP_CONFIG.empZapCellsRadius * 0.96;
-    const blastR = arena.cellSize * POWERUP_CONFIG.empBlastCellsRadius * 0.92;
-
-    const bulletParryUrgent = danger.imminentBulletTimeSec < 0.56;
-    const lethalZapReady = enemies.some(
-      (e) =>
-        !ctx.shieldedTankIndices.has(e.index) &&
-        Math.hypot(e.x - self.x, e.y - self.y) <= zapR &&
-        !hasWallOcclusion(self.x, self.y, e.x, e.y, 3.2, arena.walls),
+  } else if (ctx.hasActiveBlackHoleOrb) {
+    const activeOrb = ctx.projectiles.find(
+      (p) => p.active && p.ownerIndex === self.index && p.variant === 'blackhole_orb',
     );
-    const highValueDisrupt = enemies.some(
-      (e) =>
-        Math.hypot(e.x - self.x, e.y - self.y) <= blastR &&
-        (ctx.shieldedTankIndices.has(e.index) ||
-          ctx.reaperTankIndices.has(e.index) ||
-          Boolean(ctx.laserChargingTankIndices?.has(e.index)) ||
-          Math.hypot(e.x - self.x, e.y - self.y) <= arena.cellSize * 2.05),
+    if (activeOrb && ctx.canFire && mem.fireCooldownTimer <= 0) {
+      const triggerR = arena.cellSize * POWERUP_CONFIG.blackHolePullCellsRadius * 0.78;
+      const enemyNearOrb = enemies.some(
+        (e) => Math.hypot(e.x - activeOrb.x, e.y - activeOrb.y) <= triggerR,
+      );
+      const selfSafeFromOrb =
+        Math.hypot(self.x - activeOrb.x, self.y - activeOrb.y) >= arena.cellSize * 0.95;
+      if (enemyNearOrb && selfSafeFromOrb) {
+        wantFirePressed = true;
+        mem.fireCooldownTimer = 0.25;
+      }
+    }
+  } else if (ctx.selfSkill === 'blackhole') {
+    const pullR = arena.cellSize * POWERUP_CONFIG.blackHolePullCellsRadius;
+    const angleToEnemy = Math.atan2(primaryEnemy.y - self.y, primaryEnemy.x - self.x);
+    const angleDiff = Math.abs(wrapAngleRad(angleToEnemy - self.angle));
+    const directSight = !hasWallOcclusion(
+      self.x,
+      self.y,
+      primaryEnemy.x,
+      primaryEnemy.y,
+      4,
+      arena.walls,
     );
-
-    if (
-      ctx.canFire &&
-      mem.fireCooldownTimer <= 0 &&
-      (bulletParryUrgent || lethalZapReady || highValueDisrupt)
-    ) {
-      wantFirePressed = true;
-      mem.fireCooldownTimer = POWERUP_CONFIG.empCooldownSec;
+    const inGravityRange = distToEnemy <= pullR * 1.45;
+    if (ctx.canFire && mem.fireCooldownTimer <= 0 && (directSight || inGravityRange)) {
+      if (angleDiff <= 0.34) {
+        wantFirePressed = true;
+        mem.fireCooldownTimer = 0.35;
+      } else {
+        desiredAimAngle = angleToEnemy;
+        mem.cachedAimAngle = angleToEnemy;
+        mem.aimHoldTimer = 0.18;
+      }
     }
   } else if (!ctx.selfReaperSweeping) {
     const isGatling = ctx.selfSkill === 'gatling';

@@ -159,7 +159,7 @@ export interface AIWorldContext {
   selfShielded: boolean;
   selfPhantom?: boolean;
   selfWarpBeaconPlaced?: boolean;
-  hasActiveEmpOrb?: boolean;
+  hasActiveBlackHoleOrb?: boolean;
   selfReaperSweeping: boolean;
   selfChargingLaser: boolean;
   canFire: boolean;

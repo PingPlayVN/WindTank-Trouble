@@ -804,7 +804,7 @@ test('AI Navigation & 10-Skill Mastery: zero tail-first reverse navigation and d
   assert.equal(fireReaper.firePressed, true, 'AI with Reaper must trigger scythe once safely deep inside lethal radius');
 
   // H. HOMING MISSILE TACTICS
-  assert.equal(POWERUP_CONFIG.homingBallisticSec, 2.5, 'Homing lock delay should be 2.5s');
+  assert.equal(POWERUP_CONFIG.homingBallisticSec, 1.5, 'Homing lock delay should be 1.5s');
   assert.ok(
     POWERUP_CONFIG.homingBallisticSpeedMultiplier < 0.85 &&
       POWERUP_CONFIG.homingSeekSpeedMultiplier < 1.0,

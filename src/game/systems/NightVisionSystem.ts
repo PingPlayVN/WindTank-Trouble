@@ -204,14 +204,14 @@ function getFlarePalette(variant: ProjectileVariant): FlarePalette {
         trailRgb: '240, 104, 60',
         radiusCells: variant === 'spike_ball' ? 2.75 : 1.85,
       };
-    case 'emp_orb':
+    case 'blackhole_orb':
       return {
-        coreRgb: '224, 247, 255',
-        midRgb: '112, 82, 255',
-        edgeRgb: '34, 16, 86',
-        glintHex: 0x00e5ff,
-        trailRgb: '101, 31, 255',
-        radiusCells: 2.9,
+        coreRgb: '240, 210, 255',
+        midRgb: '186, 64, 255',
+        edgeRgb: '48, 12, 92',
+        glintHex: 0xe040fb,
+        trailRgb: '124, 77, 255',
+        radiusCells: 3.1,
       };
     case 'cryo_orb':
       return {
@@ -444,6 +444,7 @@ export class NightVisionSystem {
     allTanks: readonly Tank[] = viewerTanks,
     extraWorldGlows?: {
       cryoZones: readonly CryoZoneState[];
+      blackHoleZones?: readonly import('../skills/types').BlackHoleZoneState[];
       barriers: readonly EnergyBarrierState[];
       warpBeacons: readonly WarpBeaconState[];
     },
@@ -843,6 +844,21 @@ export class NightVisionSystem {
           '52, 12, 78',
           pulse,
         );
+      }
+
+      if (extraWorldGlows.blackHoleZones) {
+        for (const bh of extraWorldGlows.blackHoleZones) {
+          const pulse = 0.52 + 0.14 * Math.sin(this.pulseClock * 10 + bh.id);
+          paintRadialLight(
+            bh.x,
+            bh.y,
+            bh.pullRadius * 1.15,
+            '255, 200, 140',
+            '192, 64, 251',
+            '42, 10, 84',
+            pulse,
+          );
+        }
       }
 
       for (const eb of extraWorldGlows.barriers) {

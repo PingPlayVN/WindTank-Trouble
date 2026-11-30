@@ -18,8 +18,8 @@ export interface TankAuraRenderParams {
   onIceFloor: boolean;
   chillRatio: number;
   frozenRemainingSec: number;
-  empJamRemainingSec: number;
   equippedSkill: SkillId | null;
+  skillExpireRemainingSec?: number;
   isReaperWindingUp: boolean;
   isReaperSweeping: boolean;
   reaperWindupProgress: number | null;
@@ -44,8 +44,8 @@ export function renderTankAurasAndOverlays(params: TankAuraRenderParams): void {
     onIceFloor,
     chillRatio,
     frozenRemainingSec,
-    empJamRemainingSec,
     equippedSkill,
+    skillExpireRemainingSec,
     isReaperWindingUp,
     isReaperSweeping,
     reaperWindupProgress,
@@ -389,61 +389,43 @@ export function renderTankAurasAndOverlays(params: TankAuraRenderParams): void {
     overlayGraphics.strokePath();
   }
 
-  // 1D. Reaper-Grade EMP Short-Circuit (`Chập Mạch Đảo Lái & Cướp Cò` — Spinning Inverted-Steering Arrows!)
-  if (empJamRemainingSec > 0) {
-    const s = scaleRatio;
-    const cx = kinematics.x;
-    const cy = kinematics.y;
-    const jamR = kinematics.radius * 1.72;
-
-    auraGraphics.fillStyle(0x09071a, 0.42);
-    auraGraphics.fillCircle(cx, cy, jamR * 0.9);
-    auraGraphics.lineStyle(2.6 * s, 0x651fff, 0.92);
-    auraGraphics.strokeCircle(cx, cy, jamR);
-
-    for (let k = 0; k < 6; k++) {
-      const baseA = auraPulseClock * 24 + (k * Math.PI * 2) / 6;
-      const x0 = cx + Math.cos(baseA) * (jamR * 0.52);
-      const y0 = cy + Math.sin(baseA) * (jamR * 0.52);
-      const xm = cx + Math.cos(baseA + 0.28) * (jamR * 1.22);
-      const ym = cy + Math.sin(baseA + 0.28) * (jamR * 1.22);
-      const x1 = cx + Math.cos(baseA + 0.54) * (jamR * 0.66);
-      const y1 = cy + Math.sin(baseA + 0.54) * (jamR * 0.66);
-      overlayGraphics.lineStyle(4.2 * s, 0x09071a, 0.85);
-      overlayGraphics.lineBetween(x0, y0, xm, ym);
-      overlayGraphics.lineBetween(xm, ym, x1, y1);
-      overlayGraphics.lineStyle(2.2 * s, k % 2 === 0 ? 0xffea00 : 0x00e5ff, 0.98);
-      overlayGraphics.lineBetween(x0, y0, xm, ym);
-      overlayGraphics.lineBetween(xm, ym, x1, y1);
-    }
-
-    const iy = cy - kinematics.radius * 1.68;
-    const hw = 7.6 * s;
-    overlayGraphics.lineStyle(4.8 * s, 0x09071a, 0.95);
-    overlayGraphics.lineBetween(cx - hw, iy - 2.2 * s, cx + hw, iy - 2.2 * s);
-    overlayGraphics.lineBetween(cx - hw, iy + 2.6 * s, cx + hw, iy + 2.6 * s);
-
-    overlayGraphics.lineStyle(2.5 * s, 0xffea00, 1.0);
-    overlayGraphics.lineBetween(cx - hw, iy - 2.2 * s, cx + hw, iy - 2.2 * s);
-    overlayGraphics.lineBetween(cx + hw, iy - 2.2 * s, cx + hw - 3.6 * s, iy - 5.2 * s);
-    overlayGraphics.lineBetween(cx + hw, iy - 2.2 * s, cx + hw - 3.6 * s, iy + 0.8 * s);
-
-    overlayGraphics.lineStyle(2.5 * s, 0x00e5ff, 1.0);
-    overlayGraphics.lineBetween(cx + hw, iy + 2.6 * s, cx - hw, iy + 2.6 * s);
-    overlayGraphics.lineBetween(cx - hw, iy + 2.6 * s, cx - hw + 3.6 * s, iy - 0.4 * s);
-    overlayGraphics.lineBetween(cx - hw, iy + 2.6 * s, cx - hw + 3.6 * s, iy + 5.6 * s);
-  }
-
-  // 2. Equipped Skill Aura + Laser Charge / Reaper Windup Telegraphs
+  // 2. Equipped Skill Aura + 20s Hold Timeout Ring + Laser Charge / Reaper Windup Telegraphs
   if (equippedSkill) {
     const desc = getSkillDescriptor(equippedSkill);
+    const remSec = skillExpireRemainingSec ?? 0;
+    const warningBlink =
+      remSec > 0 && remSec < 4.5 ? 0.35 + 0.65 * Math.abs(Math.sin(remSec * 14)) : 1;
     const pulse = 1 + Math.sin(auraPulseClock * 8) * 0.08;
+    const ringRadius = kinematics.radius * 1.42 * pulse;
     auraGraphics.lineStyle(
       2.0 * scaleRatio,
       desc.accentColor,
-      0.52 + Math.sin(auraPulseClock * 8) * 0.16,
+      (0.52 + Math.sin(auraPulseClock * 8) * 0.16) * warningBlink,
     );
-    auraGraphics.strokeCircle(kinematics.x, kinematics.y, kinematics.radius * 1.42 * pulse);
+    auraGraphics.strokeCircle(kinematics.x, kinematics.y, ringRadius);
+
+    if (
+      remSec > 0 &&
+      !isReaperWindingUp &&
+      !isReaperSweeping &&
+      laserChargeProgress === null
+    ) {
+      const expireRatio = Math.max(
+        0,
+        Math.min(1, remSec / POWERUP_CONFIG.skillHoldTimeoutSec),
+      );
+      auraGraphics.lineStyle(2.4 * scaleRatio, desc.accentColor, 0.88 * warningBlink);
+      auraGraphics.beginPath();
+      auraGraphics.arc(
+        kinematics.x,
+        kinematics.y,
+        ringRadius + 3.2 * scaleRatio,
+        -Math.PI / 2,
+        -Math.PI / 2 + Math.PI * 2 * expireRatio,
+        false,
+      );
+      auraGraphics.strokePath();
+    }
 
     if (isReaperWindingUp || isReaperSweeping) {
       const s = scaleRatio;

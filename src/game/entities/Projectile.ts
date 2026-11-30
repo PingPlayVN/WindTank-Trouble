@@ -18,7 +18,7 @@ const VARIANT_TEXTURE: Record<ProjectileVariant, string> = {
   homing_missile: 'projectile_missile',
   drill: 'projectile_drill',
   flame: 'projectile_flame',
-  emp_orb: 'projectile_emp_orb',
+  blackhole_orb: 'projectile_blackhole_orb',
   cryo_orb: 'projectile_cryo_orb',
 };
 
@@ -133,9 +133,9 @@ export class Projectile {
       } else {
         this.sprite.clearTint().setScale(scaleRatio);
       }
-    } else if (variant === 'emp_orb') {
-      this.sprite.rotation += 0.28;
-      const pulse = 1 + Math.sin(k.age * 26) * 0.12;
+    } else if (variant === 'blackhole_orb') {
+      this.sprite.rotation += 0.24;
+      const pulse = 1 + Math.sin(k.age * 20) * 0.1;
       this.sprite.setScale(scaleRatio * pulse).setAlpha(1);
     } else if (variant === 'cryo_orb') {
       this.sprite.rotation += 0.18;
@@ -255,54 +255,38 @@ export class Projectile {
       return;
     }
 
-    if (variant === 'emp_orb') {
+    if (variant === 'blackhole_orb') {
       const k = this.kinematics;
       const r = k.radius;
-      // 1. Reaper-grade 3-pass Obsidian-Shrouded Thunderbolt Wake!
+      // 1. Dark-matter gravitational warp wake
       for (let i = 1; i < this.trailPoints.length; i++) {
         const p0 = this.trailPoints[i - 1];
         const p1 = this.trailPoints[i];
         const frac = i / this.trailPoints.length;
-        const dx = p1.x - p0.x;
-        const dy = p1.y - p0.y;
-        const len = Math.hypot(dx, dy) || 1;
-        const nx = -dy / len;
-        const ny = dx / len;
-        const jag = Math.sin(k.age * 52 + i * 2.9) * r * 0.85 * frac;
-        const mx = (p0.x + p1.x) * 0.5 + nx * jag;
-        const my = (p0.y + p1.y) * 0.5 + ny * jag;
-
-        // Pass A: Dark obsidian contrast shroud
-        graphics.lineStyle(r * 2.8 * frac, 0x090718, 0.72 * frac);
-        graphics.lineBetween(p0.x, p0.y, mx, my);
-        graphics.lineBetween(mx, my, p1.x, p1.y);
-        // Pass B: Electric indigo plasma
-        graphics.lineStyle(r * 1.65 * frac, 0x651fff, 0.88 * frac);
-        graphics.lineBetween(p0.x, p0.y, mx, my);
-        graphics.lineBetween(mx, my, p1.x, p1.y);
-        // Pass C: White-cyan core spine
-        graphics.lineStyle(r * 0.72 * frac, 0x00e5ff, 0.98 * frac);
-        graphics.lineBetween(p0.x, p0.y, mx, my);
-        graphics.lineBetween(mx, my, p1.x, p1.y);
+        graphics.lineStyle(r * 2.9 * frac, 0x05020e, 0.72 * frac);
+        graphics.lineBetween(p0.x, p0.y, p1.x, p1.y);
+        graphics.lineStyle(r * 1.55 * frac, 0x7c4dff, 0.85 * frac);
+        graphics.lineBetween(p0.x, p0.y, p1.x, p1.y);
+        graphics.lineStyle(r * 0.7 * frac, 0xe040fb, 0.95 * frac);
+        graphics.lineBetween(p0.x, p0.y, p1.x, p1.y);
       }
 
-      // 2. Dark Void Halo + 2 Counter-Rotating Tilted Gyroscopic Plasma Rings + 6 Lightning Tendrils!
-      const lifeLeft01 = Math.max(0.08, 1 - k.age / Math.max(0.2, k.maxLifetime));
-      graphics.fillStyle(0x0a071c, 0.58);
-      graphics.fillCircle(k.x, k.y, r * 2.55);
-      graphics.lineStyle(2.4, 0x651fff, 0.92);
-      graphics.strokeCircle(k.x, k.y, r * (1.5 + lifeLeft01 * 1.1));
+      // 2. Relativistic Event Horizon + Counter-Rotating Accretion Ellipses
+      graphics.fillStyle(0x04010c, 0.88);
+      graphics.fillCircle(k.x, k.y, r * 1.75);
+      graphics.lineStyle(2.2, 0xe040fb, 0.94);
+      graphics.strokeCircle(k.x, k.y, r * 1.85);
 
       for (const [dir, col] of [
-        [1, 0x00e5ff],
-        [-1.35, 0xffea00],
+        [1, 0xff9100],
+        [-1.4, 0x00e5ff],
       ] as const) {
-        const tilt = k.age * 7.5 * dir;
-        graphics.lineStyle(1.9, col, 0.92);
+        const tilt = k.age * 6.4 * dir;
+        graphics.lineStyle(1.9, col, 0.9);
         graphics.beginPath();
         for (let s = 0; s <= 16; s++) {
           const t = (s / 16) * Math.PI * 2;
-          const lx = Math.cos(t) * r * 2.45;
+          const lx = Math.cos(t) * r * 2.6;
           const ly = Math.sin(t) * r * 1.05;
           const rx = k.x + lx * Math.cos(tilt) - ly * Math.sin(tilt);
           const ry = k.y + lx * Math.sin(tilt) + ly * Math.cos(tilt);
@@ -310,19 +294,6 @@ export class Projectile {
           else graphics.lineTo(rx, ry);
         }
         graphics.strokePath();
-      }
-
-      for (let b = 0; b < 6; b++) {
-        const a0 = k.age * 18 + (b * Math.PI) / 3;
-        const midR = r * 1.9;
-        const tipR = r * (2.75 + Math.sin(k.age * 42 + b) * 0.55);
-        const mx = k.x + Math.cos(a0 + 0.26) * midR;
-        const my = k.y + Math.sin(a0 + 0.26) * midR;
-        const tx = k.x + Math.cos(a0 - 0.2) * tipR;
-        const ty = k.y + Math.sin(a0 - 0.2) * tipR;
-        graphics.lineStyle(2.1, b % 2 === 0 ? 0x00e5ff : 0xffea00, 0.96);
-        graphics.lineBetween(k.x, k.y, mx, my);
-        graphics.lineBetween(mx, my, tx, ty);
       }
       return;
     }

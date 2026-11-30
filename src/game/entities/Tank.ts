@@ -3,6 +3,7 @@ import { AssetFactory } from '../art/AssetFactory';
 import { BASE_GAMEPLAY, POWERUP_CONFIG } from '../config/gameplayConfig';
 import { getPaletteById } from '../config/paletteConfig';
 import type { NetTankSnapshot } from '../network/PeerMultiplayerManager';
+import { stepSkillIdleTimeout } from '../skills/crateSim';
 import type { PlayerSkillState } from '../skills/types';
 import {
   getTankSkinDescriptor,
@@ -44,16 +45,15 @@ export class Tank {
     skill: null,
     ammo: 0,
     chargingLaserRemaining: 0,
+    idleExpireRemaining: 0,
     reaperWindupRemaining: 0,
     reaperDeployRemaining: 0,
     reaperSpinRemaining: 0,
     warpBeaconPlaced: false,
   };
+  private eliminateHideTimer: Phaser.Time.TimerEvent | null = null;
   private shieldRemainingSec = 0;
   private phantomRemainingSec = 0;
-  private empJamRemainingSec = 0;
-  private empMisfireTimer = 0;
-  private empPendingMisfire = false;
   private frozenRemainingSec = 0;
   private cryoChillExposureSec = 0;
   private cryoRefreezeImmunitySec = 0;
@@ -230,6 +230,20 @@ export class Tank {
     return this.skillState.ammo;
   }
 
+  getSkillIdleExpireRemainingSec(): number {
+    if (!this.skillState.skill) return 0;
+    if (
+      this.skillState.chargingLaserRemaining > 0 ||
+      this.laserReadyToDischarge ||
+      this.isReaperWindingUp() ||
+      this.isReaperSweeping() ||
+      this.isWarpBeaconPlaced()
+    ) {
+      return 0;
+    }
+    return Math.max(0, this.skillState.idleExpireRemaining ?? 0);
+  }
+
   isShielded(): boolean {
     return this.kinematics.alive && this.shieldRemainingSec > 0;
   }
@@ -252,50 +266,13 @@ export class Tank {
       skill: null,
       ammo: 0,
       chargingLaserRemaining: 0,
+      idleExpireRemaining: 0,
       reaperWindupRemaining: 0,
       reaperDeployRemaining: 0,
       reaperSpinRemaining: 0,
       warpBeaconPlaced: false,
     };
     this.refreshBodyTexture();
-  }
-
-  isEmpJammed(): boolean {
-    return this.kinematics.alive && this.empJamRemainingSec > 0;
-  }
-
-  getEmpJamRemainingSec(): number {
-    return this.empJamRemainingSec;
-  }
-
-  applyEmpJam(
-    durationSec = POWERUP_CONFIG.empJamDurationSec,
-  ): { brokeShield: boolean; interruptedChannel: boolean } {
-    if (!this.kinematics.alive) {
-      return { brokeShield: false, interruptedChannel: false };
-    }
-    const brokeShield = this.shieldRemainingSec > 0;
-    this.shieldRemainingSec = 0;
-
-    const interruptedChannel =
-      this.skillState.chargingLaserRemaining > 0 ||
-      this.isReaperWindingUp() ||
-      this.isReaperSweeping();
-    if (interruptedChannel) {
-      this.clearSkill();
-    }
-
-    const scaledEmpDuration = durationSec * this.skinStats.ccDurationScale;
-    this.empJamRemainingSec = Math.max(this.empJamRemainingSec, scaledEmpDuration);
-    this.empMisfireTimer = 0.16;
-    this.refreshBodyTexture();
-    return { brokeShield, interruptedChannel };
-  }
-
-  consumeEmpMisfireTrigger(): boolean {
-    if (!this.empPendingMisfire) return false;
-    this.empPendingMisfire = false;
-    return true;
   }
 
   isFrozen(): boolean {
@@ -349,6 +326,9 @@ export class Tank {
   setWarpBeaconPlaced(placed: boolean): void {
     if (this.skillState.skill === 'warp') {
       this.skillState.warpBeaconPlaced = placed;
+      if (placed) {
+        this.skillState.idleExpireRemaining = POWERUP_CONFIG.skillHoldTimeoutSec;
+      }
     }
   }
 
@@ -358,6 +338,7 @@ export class Tank {
       skill: null,
       ammo: 0,
       chargingLaserRemaining: 0,
+      idleExpireRemaining: 0,
       reaperWindupRemaining: 0,
       reaperDeployRemaining: 0,
       reaperSpinRemaining: 0,
@@ -508,6 +489,7 @@ export class Tank {
       skill,
       ammo,
       chargingLaserRemaining: 0,
+      idleExpireRemaining: POWERUP_CONFIG.skillHoldTimeoutSec,
       reaperWindupRemaining: 0,
       reaperDeployRemaining: 0,
       reaperSpinRemaining: 0,
@@ -532,6 +514,7 @@ export class Tank {
       skill: null,
       ammo: 0,
       chargingLaserRemaining: 0,
+      idleExpireRemaining: 0,
       reaperWindupRemaining: 0,
       reaperDeployRemaining: 0,
       reaperSpinRemaining: 0,
@@ -548,6 +531,7 @@ export class Tank {
       this.clearSkill();
       return { depleted: true };
     }
+    this.skillState.idleExpireRemaining = POWERUP_CONFIG.skillHoldTimeoutSec;
     return { depleted: false };
   }
 
@@ -609,6 +593,7 @@ export class Tank {
     shieldJustExpired: boolean;
     phantomJustExpired: boolean;
     reaperJustEnded: boolean;
+    skillJustExpired: boolean;
     frozenJustExpired: boolean;
     frozeFromCryoZone: boolean;
     emitCriticalDamage: boolean;
@@ -616,6 +601,7 @@ export class Tank {
     let shieldJustExpired = false;
     let phantomJustExpired = false;
     let reaperJustEnded = false;
+    let skillJustExpired = false;
     let frozenJustExpired = false;
     let frozeFromCryoZone = false;
 
@@ -624,6 +610,7 @@ export class Tank {
         shieldJustExpired,
         phantomJustExpired,
         reaperJustEnded,
+        skillJustExpired,
         frozenJustExpired,
         frozeFromCryoZone,
         emitCriticalDamage: false,
@@ -631,6 +618,16 @@ export class Tank {
     }
 
     this.auraPulseClock += dt;
+
+    if (this.skillState.skill) {
+      const idleStep = stepSkillIdleTimeout(this.skillState, dt, this.laserReadyToDischarge);
+      this.skillState = idleStep.nextState;
+      if (idleStep.expired) {
+        this.laserReadyToDischarge = false;
+        this.refreshBodyTexture();
+        skillJustExpired = true;
+      }
+    }
 
     if (this.cryoRefreezeImmunitySec > 0) {
       this.cryoRefreezeImmunitySec = Math.max(0, this.cryoRefreezeImmunitySec - dt);
@@ -649,19 +646,6 @@ export class Tank {
       if (this.phantomRemainingSec <= 0) {
         phantomJustExpired = true;
         this.refreshBodyTexture();
-      }
-    }
-
-    if (this.empJamRemainingSec > 0) {
-      this.empJamRemainingSec = Math.max(0, this.empJamRemainingSec - dt);
-      if (this.empJamRemainingSec > 0 && this.frozenRemainingSec <= 0) {
-        this.empMisfireTimer -= dt;
-        if (this.empMisfireTimer <= 0) {
-          this.empMisfireTimer = POWERUP_CONFIG.empMisfireIntervalSec;
-          this.empPendingMisfire = true;
-        }
-      } else if (this.empJamRemainingSec <= 0) {
-        this.empPendingMisfire = false;
       }
     }
 
@@ -721,6 +705,7 @@ export class Tank {
         shieldJustExpired,
         phantomJustExpired,
         reaperJustEnded,
+        skillJustExpired,
         frozenJustExpired,
         frozeFromCryoZone,
         emitCriticalDamage: false,
@@ -739,6 +724,7 @@ export class Tank {
         shieldJustExpired,
         phantomJustExpired,
         reaperJustEnded,
+        skillJustExpired,
         frozenJustExpired,
         frozeFromCryoZone,
         emitCriticalDamage: false,
@@ -813,14 +799,14 @@ export class Tank {
         shieldJustExpired,
         phantomJustExpired,
         reaperJustEnded,
+        skillJustExpired,
         frozenJustExpired,
         frozeFromCryoZone,
         emitCriticalDamage,
       };
     }
 
-    const rawTurnDir = (input.right ? 1 : 0) - (input.left ? 1 : 0);
-    const turnDir = this.empJamRemainingSec > 0 ? -rawTurnDir : rawTurnDir;
+    const turnDir = (input.right ? 1 : 0) - (input.left ? 1 : 0);
     const iceTurnMul =
       POWERUP_CONFIG.cryoDriftTurnMultiplier +
       (1 - POWERUP_CONFIG.cryoDriftTurnMultiplier) * this.skinStats.iceResistRatio;
@@ -836,7 +822,6 @@ export class Tank {
       (1 - POWERUP_CONFIG.cryoDriftSpeedMultiplier) * this.skinStats.iceResistRatio;
     const envSpeedMul =
       (this.phantomRemainingSec > 0 ? POWERUP_CONFIG.phantomSpeedMultiplier : 1.0) *
-      (this.empJamRemainingSec > 0 ? POWERUP_CONFIG.empMoveSpeedMultiplier : 1.0) *
       (this.onIceFloor ? iceSpeedMul : 1.0);
 
     const moveIntent = (input.forward ? 1 : 0) - (input.backward ? 1 : 0);
@@ -942,6 +927,7 @@ export class Tank {
       shieldJustExpired,
       phantomJustExpired,
       reaperJustEnded,
+      skillJustExpired,
       frozenJustExpired,
       frozeFromCryoZone,
       emitCriticalDamage,
@@ -953,28 +939,35 @@ export class Tank {
     const wasAlive = this.kinematics.alive;
 
     this.auraPulseClock += dt;
-    this.kinematics.vx = snap.vx;
-    this.kinematics.vy = snap.vy;
+    if (Number.isFinite(snap.vx)) this.kinematics.vx = snap.vx;
+    if (Number.isFinite(snap.vy)) this.kinematics.vy = snap.vy;
 
-    const dist = Math.hypot(snap.x - this.kinematics.x, snap.y - this.kinematics.y);
-    if (dist > 84 || !wasAlive) {
-      this.kinematics.x = snap.x;
-      this.kinematics.y = snap.y;
-    } else {
-      const blend = Math.min(1, Math.max(0.35, dt * 22));
-      this.kinematics.x += (snap.x - this.kinematics.x) * blend;
-      this.kinematics.y += (snap.y - this.kinematics.y) * blend;
+    if (Number.isFinite(snap.x) && Number.isFinite(snap.y)) {
+      const dist = Math.hypot(snap.x - this.kinematics.x, snap.y - this.kinematics.y);
+      if (dist > 84 || !wasAlive) {
+        this.kinematics.x = snap.x;
+        this.kinematics.y = snap.y;
+      } else {
+        const blend = Math.min(1, Math.max(0.35, dt * 22));
+        this.kinematics.x += (snap.x - this.kinematics.x) * blend;
+        this.kinematics.y += (snap.y - this.kinematics.y) * blend;
+      }
     }
 
-    const angDiff = Phaser.Math.Angle.Wrap(snap.angle - this.kinematics.angle);
-    this.kinematics.angle = Phaser.Math.Angle.Wrap(
-      this.kinematics.angle + angDiff * Math.min(1, Math.max(0.4, dt * 24)),
-    );
+    if (Number.isFinite(snap.angle)) {
+      const angDiff = Phaser.Math.Angle.Wrap(snap.angle - this.kinematics.angle);
+      this.kinematics.angle = Phaser.Math.Angle.Wrap(
+        this.kinematics.angle + angDiff * Math.min(1, Math.max(0.4, dt * 24)),
+      );
+    }
 
     this.skillState = {
       skill: snap.skill,
       ammo: snap.skillAmmo,
       chargingLaserRemaining: snap.chargingLaserRemaining,
+      idleExpireRemaining: snap.skill
+        ? (snap.skillExpireRemaining ?? POWERUP_CONFIG.skillHoldTimeoutSec)
+        : 0,
       reaperWindupRemaining: snap.reaperWindupRemaining,
       reaperDeployRemaining: snap.reaperDeployRemaining ?? 0,
       reaperSpinRemaining: snap.reaperSpinRemaining,
@@ -982,7 +975,6 @@ export class Tank {
     };
     this.shieldRemainingSec = snap.shieldRemaining;
     this.phantomRemainingSec = snap.phantomRemaining ?? 0;
-    this.empJamRemainingSec = snap.empJamRemaining ?? 0;
     const wasFrozen = this.frozenRemainingSec > 0;
     this.frozenRemainingSec = snap.frozenRemaining ?? 0;
     this.cryoChillExposureSec =
@@ -1003,16 +995,27 @@ export class Tank {
       this.hasArmorBar = snap.hasArmor;
     }
 
-    if (snap.alive && !wasAlive) {
+    if (snap.alive) {
+      if (this.eliminateHideTimer) {
+        this.eliminateHideTimer.remove(false);
+        this.eliminateHideTimer = null;
+      }
       this.kinematics.alive = true;
-      this.bodySprite.clearTint().setVisible(true);
-      this.shadowSprite.setVisible(true);
+      if (!wasAlive && this.frozenRemainingSec <= 0 && this.hitFlashTimer <= 0) {
+        this.bodySprite.clearTint();
+      }
+      if (!this.bodySprite.visible) {
+        this.bodySprite.setVisible(true);
+      }
+      if (!this.shadowSprite.visible) {
+        this.shadowSprite.setVisible(true);
+      }
     } else if (!snap.alive && wasAlive) {
       this.eliminate();
     }
 
     if (this.kinematics.alive) {
-      const speed = Math.hypot(snap.vx, snap.vy);
+      const speed = Math.hypot(this.kinematics.vx, this.kinematics.vy);
       if (speed > 6) {
         const stepDist = speed * dt;
         this.treadAccumulator += stepDist;
@@ -1048,6 +1051,19 @@ export class Tank {
     this.auraPulseClock += dt;
     this.kinematics.x += this.kinematics.vx * dt;
     this.kinematics.y += this.kinematics.vy * dt;
+    if (
+      this.skillState.skill &&
+      (this.skillState.idleExpireRemaining ?? 0) > 0 &&
+      this.skillState.chargingLaserRemaining <= 0 &&
+      !this.isReaperWindingUp() &&
+      !this.isReaperSweeping() &&
+      !this.isWarpBeaconPlaced()
+    ) {
+      this.skillState.idleExpireRemaining = Math.max(
+        0,
+        (this.skillState.idleExpireRemaining ?? 0) - dt,
+      );
+    }
     if (this.isReaperRotating()) {
       this.kinematics.angle = Phaser.Math.Angle.Wrap(
         this.kinematics.angle + POWERUP_CONFIG.reaperSpinSpeedRad * dt,
@@ -1062,6 +1078,21 @@ export class Tank {
 
   syncVisuals(): void {
     if (!this.kinematics.alive) return;
+
+    if (!this.bodySprite.visible) {
+      this.bodySprite.setVisible(true);
+    }
+    if (!this.shadowSprite.visible) {
+      this.shadowSprite.setVisible(true);
+    }
+    if (
+      !Number.isFinite(this.bodySprite.scaleX) ||
+      !Number.isFinite(this.bodySprite.scaleY) ||
+      this.bodySprite.scaleX <= 0.05 ||
+      this.bodySprite.scaleY <= 0.05
+    ) {
+      this.bodySprite.setScale(this.visualScale, this.visualScale);
+    }
 
     const chargeProgress = this.getLaserChargeProgress();
     const jitterX =
@@ -1115,8 +1146,8 @@ export class Tank {
       onIceFloor: this.onIceFloor,
       chillRatio: this.getCryoChillRatio(),
       frozenRemainingSec: this.frozenRemainingSec,
-      empJamRemainingSec: this.empJamRemainingSec,
       equippedSkill: this.skillState.skill,
+      skillExpireRemainingSec: this.getSkillIdleExpireRemainingSec(),
       isReaperWindingUp: this.isReaperWindingUp(),
       isReaperSweeping: this.isReaperSweeping(),
       reaperWindupProgress: this.getReaperWindupProgress(),
@@ -1177,14 +1208,14 @@ export class Tank {
     this.kinematics.vy = 0;
     this.shieldRemainingSec = 0;
     this.phantomRemainingSec = 0;
-    this.empJamRemainingSec = 0;
-    this.empPendingMisfire = false;
     this.frozenRemainingSec = 0;
     this.cryoChillExposureSec = 0;
     this.cryoRefreezeImmunitySec = 0;
     this.onIceFloor = false;
     this.skillState.chargingLaserRemaining = 0;
+    this.skillState.idleExpireRemaining = 0;
     this.skillState.reaperWindupRemaining = 0;
+    this.skillState.reaperDeployRemaining = 0;
     this.skillState.reaperSpinRemaining = 0;
     this.skillState.warpBeaconPlaced = false;
     this.laserReadyToDischarge = false;
@@ -1195,9 +1226,14 @@ export class Tank {
     this.bodySprite.setAlpha(1);
     this.shadowSprite.setAlpha(1);
 
+    if (this.eliminateHideTimer) {
+      this.eliminateHideTimer.remove(false);
+      this.eliminateHideTimer = null;
+    }
     this.bodySprite.setTintFill(0xffffff);
-    this.scene.time.delayedCall(45, () => {
-      if (this.bodySprite.scene) {
+    this.eliminateHideTimer = this.scene.time.delayedCall(45, () => {
+      this.eliminateHideTimer = null;
+      if (!this.kinematics.alive && this.bodySprite.scene) {
         this.bodySprite.clearTint();
         this.bodySprite.setVisible(false);
         this.shadowSprite.setVisible(false);
@@ -1206,6 +1242,10 @@ export class Tank {
   }
 
   destroy(): void {
+    if (this.eliminateHideTimer) {
+      this.eliminateHideTimer.remove(false);
+      this.eliminateHideTimer = null;
+    }
     this.scene.tweens.killTweensOf(this.bodySprite);
     this.spawnRing.destroy();
     this.auraGraphics.destroy();

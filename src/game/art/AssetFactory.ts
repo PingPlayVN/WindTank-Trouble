@@ -3,9 +3,9 @@ import { getPaletteById, TANK_PALETTES } from '../config/paletteConfig';
 import { SKILL_DESCRIPTORS } from '../skills/registry';
 import type { SkillId, TankSkinId } from '../types/gameTypes';
 import {
+  createBlackHoleOrbTexture,
   createCryoOrbTexture,
   createDrillProjectileTexture,
-  createEmpOrbTexture,
   createFlameProjectileTexture,
   createGatlingBulletTexture,
   createMissileTexture,
@@ -128,7 +128,7 @@ export class AssetFactory {
     createFlameProjectileTexture(tex, 'projectile_flame_0', 46, 36, 0);
     createFlameProjectileTexture(tex, 'projectile_flame_1', 46, 36, 1);
     createFlameProjectileTexture(tex, 'projectile_flame_2', 46, 36, 2);
-    createEmpOrbTexture(tex, 'projectile_emp_orb', 32);
+    createBlackHoleOrbTexture(tex, 'projectile_blackhole_orb', 36);
     createCryoOrbTexture(tex, 'projectile_cryo_orb', 30);
     createMineTexture(tex, 'pickup_mine', 26);
     createWarpBeaconTexture(tex, 'pickup_warp_beacon', 48);
@@ -234,7 +234,9 @@ export class AssetFactory {
     if (!tex.exists('projectile_drill')) {
       createDrillProjectileTexture(tex, 'projectile_drill', 38, 22);
     }
-    if (!tex.exists('projectile_emp_orb')) createEmpOrbTexture(tex, 'projectile_emp_orb', 32);
+    if (!tex.exists('projectile_blackhole_orb')) {
+      createBlackHoleOrbTexture(tex, 'projectile_blackhole_orb', 36);
+    }
     if (!tex.exists('projectile_cryo_orb')) createCryoOrbTexture(tex, 'projectile_cryo_orb', 30);
     report('Đang chế tạo kho vũ khí, mũi khoan & tên lửa định vị…');
     await yieldFrame();

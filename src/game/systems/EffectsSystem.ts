@@ -20,6 +20,10 @@ import {
 import type { EffectsRenderContext } from './effects/effectsContext';
 import { emitLaserBeamBlastEffect, emitLaserChargeTickEffect } from './effects/laserEffects';
 import {
+  emitBlackHoleCollapseEffect,
+  emitBlackHoleMuzzleEffect,
+  emitBlackHoleOrbFlightTickEffect,
+  emitBlackHoleSpawnEffect,
   emitBarrierDeployEffect,
   emitBarrierImpactRippleEffect,
   emitBarrierShatterEffect,
@@ -28,10 +32,6 @@ import {
   emitCryoOrbFlightTickEffect,
   emitCryoShatterEffect,
   emitDrillTrailEffect,
-  emitEmpBlastEffect,
-  emitEmpJammedTickEffect,
-  emitEmpMuzzleEffect,
-  emitEmpOrbFlightTickEffect,
   emitFlameMuzzleEffect,
   emitFlameStreamEmberEffect,
   emitIceBlockShatterEffect,
@@ -314,20 +314,20 @@ export class EffectsSystem implements EffectsRenderContext {
     emitTntBarrelExplosionEffect(this, worldX, worldY, blastRadius);
   }
 
-  emitEmpMuzzle(worldX: number, worldY: number, angleRad: number): void {
-    emitEmpMuzzleEffect(this, worldX, worldY, angleRad);
+  emitBlackHoleMuzzle(worldX: number, worldY: number, angleRad: number): void {
+    emitBlackHoleMuzzleEffect(this, worldX, worldY, angleRad);
   }
 
-  emitEmpOrbFlightTick(worldX: number, worldY: number): void {
-    emitEmpOrbFlightTickEffect(this, worldX, worldY);
+  emitBlackHoleOrbFlightTick(worldX: number, worldY: number): void {
+    emitBlackHoleOrbFlightTickEffect(this, worldX, worldY);
   }
 
-  emitEmpJammedTick(worldX: number, worldY: number): void {
-    emitEmpJammedTickEffect(this, worldX, worldY);
+  emitBlackHoleSpawn(worldX: number, worldY: number, pullRadius: number): void {
+    emitBlackHoleSpawnEffect(this, worldX, worldY, pullRadius);
   }
 
-  emitEmpBlast(worldX: number, worldY: number, blastRadius: number): void {
-    emitEmpBlastEffect(this, worldX, worldY, blastRadius);
+  emitBlackHoleCollapse(worldX: number, worldY: number, collapseRadius: number): void {
+    emitBlackHoleCollapseEffect(this, worldX, worldY, collapseRadius);
   }
 
   emitPhantomActivate(worldX: number, worldY: number): void {

@@ -8,7 +8,7 @@ import { PlayerManager } from '../managers/PlayerManager';
 import { ScoreManager } from '../managers/ScoreManager';
 import { settingsManager } from '../managers/SettingsManager';
 import { resolveMazeForRound } from '../maps/mapDefinitions';
-import { buildArenaLayout } from '../maps/MazeBuilder';
+import { buildArenaLayout, computeArenaSyncKey } from '../maps/MazeBuilder';
 import {
   peerMultiplayer,
   type OnlineMatchConfig,
@@ -20,6 +20,7 @@ import {
 import { AISystem } from '../systems/AISystem';
 import {
   computeWeaponDamage,
+  isDirectHitLethalInClassicMode,
   resolveEffectiveBattleModeRules,
   type DamageSourceKind,
   type EffectiveBattleModeRules,
@@ -75,12 +76,13 @@ export interface HudSnapshot {
     skill: SkillId | null;
     visualSuit: SkillId | null;
     skillAmmo: number;
+    skillExpireRemaining?: number;
     laserChargeProgress: number | null;
     shieldRemaining: number;
     phantomRemaining?: number;
     reaperActive: boolean;
     warpBeaconPlaced?: boolean;
-    empOrbActive?: boolean;
+    blackHoleOrbActive?: boolean;
   }>;
 }
 
@@ -115,6 +117,7 @@ export class GameScene extends Phaser.Scene {
   private matchSystem!: MatchSystem;
 
   private isPaused = false;
+  private sceneTransitionPending = false;
   private countdownPulse = 0;
   private lastFrameTimeMs = 0;
 
@@ -161,6 +164,7 @@ export class GameScene extends Phaser.Scene {
     this.hostSnapshotAccumulator = 0;
     this.guestRoundPhase = 'countdown';
     this.isPaused = false;
+    this.sceneTransitionPending = false;
     this.countdownPulse = 0;
     this.lastFrameTimeMs = 0;
   }
@@ -346,6 +350,11 @@ export class GameScene extends Phaser.Scene {
     this.tntBarrelSystem = new TntBarrelSystem(this, this.arena, this.effectsSystem, () =>
       redrawArenaWalls(this.wallLayerGraphics, this.arena),
     );
+    if (this.networkRole === 'host') {
+      this.tntBarrelSystem.setNetWallCarvedSink((hitX, hitY) =>
+        peerMultiplayer.sendEvent({ kind: 'wall_drilled', hitX, hitY }),
+      );
+    }
     if (this.battleRules.hasTntBarrels && this.networkRole !== 'guest') {
       this.tntBarrelSystem.spawnInitialBarrels(this.tanks, roundSeed);
     }
@@ -423,6 +432,7 @@ export class GameScene extends Phaser.Scene {
             viewport: { ...nextViewport },
           });
         }
+        this.sceneTransitionPending = true;
         this.scene.restart({
           freshMatch: false,
           onlineMatch: this.onlineConfig ?? undefined,
@@ -432,6 +442,7 @@ export class GameScene extends Phaser.Scene {
         if (this.networkRole === 'host') {
           peerMultiplayer.sendEvent({ kind: 'match_victory', summary });
         }
+        this.sceneTransitionPending = true;
         this.scene.stop('UIScene');
         this.scene.start('ResultScene', {
           summary,
@@ -474,19 +485,24 @@ export class GameScene extends Phaser.Scene {
     });
 
     if (this.networkRole === 'host') {
-      peerMultiplayer.setHostArenaSyncResponder((requestedRound) => {
-        if (requestedRound !== this.scoreManager.getRoundNumber() || !this.arena) return;
+      peerMultiplayer.setHostArenaSyncResponder(() => {
+        if (this.sceneTransitionPending || !this.arena) return;
         const vp = this.onlineConfig?.authoritativeViewport ?? {
           maxWidth: this.arena.width + 24,
           maxHeight: this.arena.height + 20,
           centerX: Math.round(this.arena.originX + this.arena.width / 2),
           centerY: Math.round(this.arena.originY + this.arena.height / 2),
         };
+        const clonedGrid = {
+          ...this.arena.grid,
+          hWalls: this.arena.grid.hWalls.map((row) => row.slice()),
+          vWalls: this.arena.grid.vWalls.map((row) => row.slice()),
+        };
         peerMultiplayer.sendEvent({
           kind: 'arena_resync',
           roundNumber: this.scoreManager.getRoundNumber(),
-          grid: this.arena.grid,
-          viewport: vp,
+          grid: clonedGrid,
+          viewport: { ...vp },
         });
       });
     }
@@ -500,6 +516,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private sendHostSnapshot(): void {
+    if (this.sceneTransitionPending) return;
     broadcastHostWorldSnapshot({
       networkRole: this.networkRole,
       arena: this.arena,
@@ -626,10 +643,7 @@ export class GameScene extends Phaser.Scene {
     explicitDamage?: number,
   ): boolean {
     if (!victim.kinematics.alive || victim.isShielded()) return false;
-    if (
-      !victim.hasArmorHpEnabled() &&
-      (source === 'emp_orb' || source === 'emp_blast' || source === 'cryo_orb')
-    ) {
+    if (!victim.hasArmorHpEnabled() && !isDirectHitLethalInClassicMode(source)) {
       return false;
     }
     const dmg = explicitDamage ?? computeWeaponDamage(source);
@@ -665,6 +679,10 @@ export class GameScene extends Phaser.Scene {
   }
 
   update(_time: number, deltaMs: number): void {
+    if (this.sceneTransitionPending) {
+      this.inputSystem?.endFrame();
+      return;
+    }
     const nowMs = performance.now();
     if (this.lastFrameTimeMs === 0) {
       this.lastFrameTimeMs = nowMs;
@@ -793,12 +811,21 @@ export class GameScene extends Phaser.Scene {
           ) {
             hudDirty = true;
           }
+          const prevExpireCeil = tank.getEquippedSkill()
+            ? Math.ceil(tank.getSkillIdleExpireRemainingSec())
+            : 0;
           const stateChanges = tank.updateMovement(
             frameInputs[i],
             subDt,
             (tx, ty, ang) => this.effectsSystem.stampTreadMark(tx, ty, ang),
             (ex, ey) => this.effectsSystem.emitExhaustPuff(ex, ey),
           );
+          const nextExpireCeil = tank.getEquippedSkill()
+            ? Math.ceil(tank.getSkillIdleExpireRemainingSec())
+            : 0;
+          if (nextExpireCeil !== prevExpireCeil) {
+            hudDirty = true;
+          }
           if (stateChanges.emitCriticalDamage) {
             this.effectsSystem.emitCriticalHullDamageTick(
               tank.kinematics.x,
@@ -816,28 +843,6 @@ export class GameScene extends Phaser.Scene {
             this.effectsSystem.emitIceBlockShatter(tank.kinematics.x, tank.kinematics.y);
             hudDirty = true;
           }
-          if (
-            this.matchSystem.getPhase() === 'playing' &&
-            tank.consumeEmpMisfireTrigger() &&
-            this.projectileSystem.getRemainingAmmo(tank.index) > 0
-          ) {
-            const shot = this.projectileSystem.tryFireFromTank(tank, this.arena.walls);
-            if (shot.fired) {
-              audioManager.playFire();
-              this.effectsSystem.emitMuzzleFlash(shot.muzzleX, shot.muzzleY, tank.kinematics.angle);
-              this.effectsSystem.emitEmpJammedTick(shot.muzzleX, shot.muzzleY);
-              if (this.networkRole === 'host') {
-                peerMultiplayer.sendEvent({
-                  kind: 'muzzle_fx',
-                  variant: 'standard',
-                  x: shot.muzzleX,
-                  y: shot.muzzleY,
-                  angle: tank.kinematics.angle,
-                });
-              }
-              hudDirty = true;
-            }
-          }
           if (stateChanges.phantomJustExpired) {
             ejectTankFromInteriorWalls(tank.kinematics, this.arena);
             this.effectsSystem.emitPhantomExit(tank.kinematics.x, tank.kinematics.y);
@@ -845,9 +850,18 @@ export class GameScene extends Phaser.Scene {
           if (
             stateChanges.shieldJustExpired ||
             stateChanges.phantomJustExpired ||
-            stateChanges.reaperJustEnded
+            stateChanges.reaperJustEnded ||
+            stateChanges.skillJustExpired
           ) {
             this.effectsSystem.emitSuitRevert(tank.kinematics.x, tank.kinematics.y);
+            if (stateChanges.skillJustExpired && this.networkRole === 'host') {
+              peerMultiplayer.sendEvent({
+                kind: 'hazard_fx',
+                sub: 'suit_revert',
+                x: tank.kinematics.x,
+                y: tank.kinematics.y,
+              });
+            }
             hudDirty = true;
           }
         }
@@ -1072,11 +1086,16 @@ export class GameScene extends Phaser.Scene {
       this.tanks,
       {
         cryoZones: this.powerUpSystem.getCryoZoneStates(),
+        blackHoleZones: this.powerUpSystem.getBlackHoleZoneStates(),
         barriers: this.powerUpSystem.getBarrierStates(),
         warpBeacons: this.powerUpSystem.getWarpBeaconStates(),
       },
     );
     this.matchSystem.update(totalDt, this.tanks);
+    if (this.sceneTransitionPending) {
+      this.inputSystem.endFrame();
+      return;
+    }
     this.effectsSystem.update(totalDt);
 
     if (this.networkRole === 'host') {
@@ -1105,8 +1124,8 @@ export class GameScene extends Phaser.Scene {
       });
     }
 
-    const events = peerMultiplayer.drainPendingEventsOnGuest();
-    for (const ev of events) {
+    let ev = peerMultiplayer.shiftPendingEventOnGuest();
+    while (ev !== null) {
       if (
         handleGuestNetEvent(ev, {
           scene: this,
@@ -1126,55 +1145,71 @@ export class GameScene extends Phaser.Scene {
             this.matchCrateTimerSec = sec;
           },
           redrawWallLayer: () => redrawArenaWalls(this.wallLayerGraphics, this.arena),
+          recomputePerimeterWalls: () => {
+            this.perimeterWalls = computeArenaPerimeterWalls(this.arena);
+          },
+          onSceneTransition: () => {
+            this.sceneTransitionPending = true;
+          },
           emitHudSync: () => this.emitHudSync(),
         })
       ) {
         return;
       }
+      ev = peerMultiplayer.shiftPendingEventOnGuest();
     }
 
     const snap = peerMultiplayer.consumeLatestSnapshotOnGuest();
     if (snap) {
-      if (snap.roundNumber !== this.scoreManager.getRoundNumber()) {
+      const localRound = this.scoreManager.getRoundNumber();
+      if (snap.roundNumber < localRound) {
+        // Ignore stale previous-round snapshot so dead-tank state never bleeds into the new round!
+      } else if (snap.roundNumber > localRound) {
         while (this.scoreManager.getRoundNumber() < snap.roundNumber) {
           this.scoreManager.advanceToNextRound();
         }
+        if (this.onlineConfig) {
+          this.onlineConfig.mapMode = peerMultiplayer.getState().mapMode;
+        }
+        peerMultiplayer.requestArenaSyncFromHost(snap.roundNumber);
+        this.sceneTransitionPending = true;
         this.scene.restart({
           freshMatch: false,
-          onlineMatch: this.onlineConfig ?? undefined,
+          onlineMatch: this.onlineConfig ?? peerMultiplayer.getActiveMatchConfig() ?? undefined,
         });
         return;
-      }
-
-      if (snap.arenaKey) {
-        const localKey = `${this.arena.grid.cols}x${this.arena.grid.rows}@${this.arena.originX},${this.arena.originY},${this.arena.cellSize}`;
-        if (snap.arenaKey !== localKey) {
-          peerMultiplayer.requestArenaSyncFromHost(snap.roundNumber);
+      } else {
+        if (snap.arenaKey) {
+          const localKey = computeArenaSyncKey(this.arena);
+          if (snap.arenaKey !== localKey) {
+            peerMultiplayer.requestArenaSyncFromHost(snap.roundNumber);
+          }
         }
-      }
 
-      this.guestRoundPhase = snap.phase;
-      this.scoreManager.syncFromNetwork(snap.scores, snap.ties, snap.roundNumber);
+        this.guestRoundPhase = snap.phase;
+        this.scoreManager.syncFromNetwork(snap.scores, snap.ties, snap.roundNumber);
 
-      for (const tSnap of snap.tanks) {
-        const tank = this.tanks.find((t) => t.index === tSnap.index);
-        if (tank) {
-          tank.applyNetworkSnapshot(tSnap, dt);
+        for (const tSnap of snap.tanks) {
+          const tank = this.tanks.find((t) => t.index === tSnap.index);
+          if (tank) {
+            tank.applyNetworkSnapshot(tSnap, dt);
+          }
         }
+        this.projectileSystem.applyNetworkProjectiles(snap.projectiles, dt);
+        this.powerUpSystem.applyNetworkWorldEntities(
+          snap.crates,
+          snap.mines,
+          snap.spikeZones,
+          snap.cryoZones,
+          snap.barriers,
+          snap.warpBeacons,
+          snap.blackHoleZones ?? [],
+        );
+        if (snap.barrels) {
+          this.tntBarrelSystem.applyNetworkSnapshots(snap.barrels);
+        }
+        this.emitHudSync();
       }
-      this.projectileSystem.applyNetworkProjectiles(snap.projectiles, dt);
-      this.powerUpSystem.applyNetworkWorldEntities(
-        snap.crates,
-        snap.mines,
-        snap.spikeZones,
-        snap.cryoZones,
-        snap.barriers,
-        snap.warpBeacons,
-      );
-      if (snap.barrels) {
-        this.tntBarrelSystem.applyNetworkSnapshots(snap.barrels);
-      }
-      this.emitHudSync();
     } else {
       for (const t of this.tanks) t.stepGuestDeadReckoning(dt);
       this.projectileSystem.stepGuestExtrapolation(dt);
@@ -1199,6 +1234,7 @@ export class GameScene extends Phaser.Scene {
       this.tanks,
       {
         cryoZones: this.powerUpSystem.getCryoZoneStates(),
+        blackHoleZones: this.powerUpSystem.getBlackHoleZoneStates(),
         barriers: this.powerUpSystem.getBarrierStates(),
         warpBeacons: this.powerUpSystem.getWarpBeaconStates(),
       },
@@ -1295,6 +1331,7 @@ export class GameScene extends Phaser.Scene {
 
   restartWholeMatch(): void {
     this.setPaused(false);
+    this.sceneTransitionPending = true;
     if (this.networkRole === 'host') {
       const cfg = peerMultiplayer.hostTriggerRematch();
       if (cfg) {
@@ -1307,6 +1344,7 @@ export class GameScene extends Phaser.Scene {
 
   exitToMainMenu(): void {
     this.setPaused(false);
+    this.sceneTransitionPending = true;
     this.scene.stop('UIScene');
     this.scene.start('MenuScene');
   }
@@ -1342,12 +1380,15 @@ export class GameScene extends Phaser.Scene {
         skill: t.getEquippedSkill(),
         visualSuit: t.getActiveVisualSuit(),
         skillAmmo: t.getSkillAmmo(),
+        skillExpireRemaining: t.getSkillIdleExpireRemainingSec(),
         laserChargeProgress: t.getLaserChargeProgress(),
         shieldRemaining: t.getShieldRemainingSec(),
         phantomRemaining: t.getPhantomRemainingSec(),
         reaperActive: t.isReaperWindingUp() || t.isReaperSweeping(),
         warpBeaconPlaced: t.isWarpBeaconPlaced(),
-        empOrbActive: this.powerUpSystem ? this.powerUpSystem.hasActiveEmpOrb(t.index) : false,
+        blackHoleOrbActive: this.powerUpSystem
+          ? this.powerUpSystem.hasActiveBlackHoleOrb(t.index)
+          : false,
       })),
     };
   }

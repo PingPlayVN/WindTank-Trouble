@@ -433,13 +433,13 @@ export class UIScene extends Phaser.Scene {
         ? 'shield'
         : (p.phantomRemaining ?? 0) > 0
           ? 'phantom'
-          : p.empOrbActive
-            ? 'emp'
+          : p.blackHoleOrbActive
+            ? 'blackhole'
             : null);
     if (!activeSuit) return '';
     const desc = getSkillDescriptor(activeSuit);
-    if (p.empOrbActive) {
-      return 'EMP: BẤM KÍCH NỔ!';
+    if (p.blackHoleOrbActive) {
+      return 'HỐ ĐEN: BẤM KÍCH MỞ!';
     }
     if (p.shieldRemaining > 0 && !p.skill) {
       return `KHIÊN ${p.shieldRemaining.toFixed(1)}s`;
@@ -447,28 +447,38 @@ export class UIScene extends Phaser.Scene {
     if ((p.phantomRemaining ?? 0) > 0 && !p.skill) {
       return `BÓNG MA ${(p.phantomRemaining ?? 0).toFixed(1)}s`;
     }
+    const expireSuffix =
+      p.skill &&
+      !p.reaperActive &&
+      p.laserChargeProgress === null &&
+      !p.warpBeaconPlaced &&
+      (p.skillExpireRemaining ?? 0) > 0 &&
+      (p.skillExpireRemaining ?? 99) <= 10
+        ? ` (${Math.ceil(p.skillExpireRemaining!)}s)`
+        : '';
+
     if (p.skill === 'laser') {
       return p.laserChargeProgress !== null
         ? `TỤ LỰC ${Math.round(p.laserChargeProgress * 100)}%`
-        : 'LASER: SẴN SÀNG';
+        : `LASER: SẴN${expireSuffix}`;
     }
     if (p.skill === 'reaper') {
-      return p.reaperActive ? 'QUÉT 180° ĐỎ-ĐEN!' : 'LƯỠI HÁI ĐỎ: SẴN';
+      return p.reaperActive ? 'QUÉT 180° ĐỎ-ĐEN!' : `HÁI ĐỎ: SẴN${expireSuffix}`;
     }
-    if (p.skill === 'gatling') return `LIÊN THANH ${p.skillAmmo}/${POWERUP_CONFIG.gatlingAmmo}`;
-    if (p.skill === 'flame') return `LỬA ${p.skillAmmo}/${POWERUP_CONFIG.flameAmmo}`;
-    if (p.skill === 'scatter') return `PHÁO CHÙM ${p.skillAmmo}/${POWERUP_CONFIG.scatterAmmo}`;
-    if (p.skill === 'mine') return `MÌN BÓNG MA ${p.skillAmmo}/${POWERUP_CONFIG.mineAmmo}`;
-    if (p.skill === 'drill') return `MŨI KHOAN ${p.skillAmmo}/${POWERUP_CONFIG.drillAmmo}`;
-    if (p.skill === 'cryo') return `HÀN BĂNG ${p.skillAmmo}/${POWERUP_CONFIG.cryoAmmo}`;
-    if (p.skill === 'barrier') return `XÂY TƯỜNG ${p.skillAmmo}/${POWERUP_CONFIG.barrierAmmo}`;
-    if (p.skill === 'warp') return p.warpBeaconPlaced ? 'BẤM: BIẾN VỀ + NỔ!' : 'MỎ NEO: ĐẶT CỔNG';
-    if (p.skill === 'emp') return `XUNG ĐIỆN ${p.skillAmmo}/${POWERUP_CONFIG.empAmmo}`;
-    if (p.skill === 'phantom') return 'BÓNG MA: SẴN SÀNG';
-    if (p.skill === 'shield') return 'KHIÊN: SẴN SÀNG';
-    if (p.skill === 'spike') return 'ĐẠN GAI: 1 VIÊN';
-    if (p.skill === 'homing') return 'ĐỊNH VỊ: 1 QUẢ';
-    return `${desc.hudShort}: ${p.skillAmmo}`;
+    if (p.skill === 'gatling') return `LIÊN THANH ${p.skillAmmo}${expireSuffix}`;
+    if (p.skill === 'flame') return `LỬA ${p.skillAmmo}/${POWERUP_CONFIG.flameAmmo}${expireSuffix}`;
+    if (p.skill === 'scatter') return `PHÁO CHÙM: 1 LOẠT${expireSuffix}`;
+    if (p.skill === 'mine') return `MÌN MA ${p.skillAmmo}/${POWERUP_CONFIG.mineAmmo}${expireSuffix}`;
+    if (p.skill === 'drill') return `KHOAN ${p.skillAmmo}/${POWERUP_CONFIG.drillAmmo}${expireSuffix}`;
+    if (p.skill === 'cryo') return `HÀN BĂNG ${p.skillAmmo}/${POWERUP_CONFIG.cryoAmmo}${expireSuffix}`;
+    if (p.skill === 'barrier') return `XÂY TƯỜNG ${p.skillAmmo}/${POWERUP_CONFIG.barrierAmmo}${expireSuffix}`;
+    if (p.skill === 'warp') return p.warpBeaconPlaced ? 'BẤM: BIẾN VỀ + NỔ!' : `MỎ NEO${expireSuffix || ': ĐẶT CỔNG'}`;
+    if (p.skill === 'blackhole') return `HỐ ĐEN: 1 LÕI${expireSuffix}`;
+    if (p.skill === 'phantom') return `BÓNG MA${expireSuffix || ': SẴN SÀNG'}`;
+    if (p.skill === 'shield') return `KHIÊN${expireSuffix || ': SẴN SÀNG'}`;
+    if (p.skill === 'spike') return `ĐẠN GAI: 1 VIÊN${expireSuffix}`;
+    if (p.skill === 'homing') return `ĐỊNH VỊ: 1 QUẢ${expireSuffix}`;
+    return `${desc.hudShort}: ${p.skillAmmo}${expireSuffix}`;
   }
 
   private renderHudSnapshot(snap: HudSnapshot): void {
@@ -515,7 +525,7 @@ export class UIScene extends Phaser.Scene {
               phantomRemaining: pl.phantomRemaining,
               reaperActive: pl.reaperActive,
               warpBeaconPlaced: pl.warpBeaconPlaced,
-              empOrbActive: pl.empOrbActive,
+              blackHoleOrbActive: pl.blackHoleOrbActive,
             });
           }
         }
@@ -534,7 +544,7 @@ export class UIScene extends Phaser.Scene {
             phantomRemaining: localP.phantomRemaining,
             reaperActive: localP.reaperActive,
             warpBeaconPlaced: localP.warpBeaconPlaced,
-            empOrbActive: localP.empOrbActive,
+            blackHoleOrbActive: localP.blackHoleOrbActive,
           });
         }
       }
@@ -606,8 +616,8 @@ export class UIScene extends Phaser.Scene {
           ? 'shield'
           : (p.phantomRemaining ?? 0) > 0
             ? 'phantom'
-            : p.empOrbActive
-              ? 'emp'
+            : p.blackHoleOrbActive
+              ? 'blackhole'
               : null);
       if (activeSuit !== ref.lastSkill) {
         ref.lastSkill = activeSuit;

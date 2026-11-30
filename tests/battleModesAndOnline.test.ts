@@ -11,7 +11,13 @@ import {
   resolveOnlineArenaViewport,
 } from '../src/game/config/viewportConfig';
 import { MAP_MODES, resolveMazeForRound } from '../src/game/maps/mapDefinitions';
-import { buildArenaLayout } from '../src/game/maps/MazeBuilder';
+import {
+  buildArenaLayout,
+  computeArenaSyncKey,
+  syncArenaGridWallsInPlace,
+} from '../src/game/maps/MazeBuilder';
+import { PeerMultiplayerManager } from '../src/game/network/PeerMultiplayerManager';
+import { drillMazeWallAtPoint } from '../src/game/skills/items/drillSkill';
 import { SettingsManager } from '../src/game/managers/SettingsManager';
 import {
   applySafeTankKnockback,
@@ -336,4 +342,139 @@ test('Widescreen Mobile viewport & arena scaling: reclaims 20:9 phone sidebars, 
     newWidescreenArena.cellSize > oldNarrowArena.cellSize,
     `Expected larger cellSize on widescreen mobile (${newWidescreenArena.cellSize} vs ${oldNarrowArena.cellSize})`,
   );
+});
+
+test('Online round-end map sync & snapshot safety: wall-hash arenaKey, incremental event queue, and stale snapshot purge', () => {
+  // 1. Same dimensions (11x7) with different walls MUST produce distinct arenaKey hashes!
+  const gridA = resolveMazeForRound('procedural_large', 2, 2, 1001);
+  const gridB = resolveMazeForRound('grand_labyrinth', 2, 2, 1001);
+  const arenaA = buildArenaLayout(gridA, 2, 1001, ARENA_VIEWPORT);
+  const arenaB = buildArenaLayout(gridB, 2, 1001, ARENA_VIEWPORT);
+
+  assert.equal(arenaA.grid.cols, arenaB.grid.cols);
+  assert.equal(arenaA.grid.rows, arenaB.grid.rows);
+  assert.notEqual(
+    computeArenaSyncKey(arenaA),
+    computeArenaSyncKey(arenaB),
+    'Same-dimension 11x7 maps with different walls must NOT collide on arenaKey',
+  );
+
+  // Carving even 1 interior wall (Drill or TNT barrel) changes computeArenaSyncKey, and syncArenaGridWallsInPlace reconciles it!
+  const keyBeforeDrill = computeArenaSyncKey(arenaA);
+  let carvedOnce = false;
+  for (let r = 0; r < arenaA.grid.rows && !carvedOnce; r++) {
+    for (let c = 1; c < arenaA.grid.cols && !carvedOnce; c++) {
+      if (arenaA.grid.vWalls[r][c]) {
+        const wx = arenaA.originX + c * arenaA.cellSize;
+        const wy = arenaA.originY + (r + 0.5) * arenaA.cellSize;
+        carvedOnce = drillMazeWallAtPoint(arenaA, wx, wy).carved;
+      }
+    }
+  }
+  assert.equal(carvedOnce, true);
+  assert.notEqual(computeArenaSyncKey(arenaA), keyBeforeDrill);
+
+  const changed = syncArenaGridWallsInPlace(arenaB, arenaA.grid);
+  assert.equal(changed, true);
+  assert.equal(
+    computeArenaSyncKey(arenaB),
+    computeArenaSyncKey(arenaA),
+    'In-place grid sync must align walls and produce identical arenaKey',
+  );
+
+  // 2. Incremental shiftPendingEventOnGuest preserves Round 2 events queued behind advance_round,
+  //    and clearSnapshotsForOtherRounds discards poisoned Round 1 dead-tank snapshots!
+  const guestNet = new PeerMultiplayerManager() as unknown as {
+    state: { role: string; connected: boolean };
+    activeMatchConfig: Record<string, unknown> | null;
+    handlePacket: (pkt: unknown) => void;
+    shiftPendingEventOnGuest: () => { kind: string; roundNumber?: number } | null;
+    consumeLatestSnapshotOnGuest: () => { roundNumber: number } | null;
+    clearSnapshotsForOtherRounds: (roundNumber: number) => void;
+  };
+  guestNet.state.role = 'guest';
+  guestNet.state.connected = true;
+
+  guestNet.handlePacket({
+    t: 'match_start',
+    config: {
+      matchSeed: 4242,
+      useMobileViewport: false,
+      hostColorId: 'red',
+      guestColorId: 'green',
+      mapMode: 'mix',
+      battleMode: 'classic',
+      maxArmorHp: 100,
+      tntBarrelsOption: 'auto',
+      winningScore: 5,
+      powerUpSpawnIntervalSec: 20,
+      maxCratesOnFloor: 4,
+      enabledSkills: ['laser', 'flame'],
+    },
+  });
+
+  // Live host rule update during match must propagate mapMode to Guest's activeMatchConfig
+  guestNet.handlePacket({
+    t: 'lobby_state',
+    roomCode: '4242',
+    hostColorId: 'red',
+    guestColorId: 'green',
+    guestReady: true,
+    hostTouchActive: false,
+    mapMode: 'imperial_bastion',
+    battleMode: 'classic',
+    maxArmorHp: 100,
+    tntBarrelsOption: 'auto',
+    winningScore: 5,
+    powerUpSpawnIntervalSec: 20,
+    maxCratesOnFloor: 4,
+    enabledSkills: ['laser', 'flame'],
+  });
+  assert.equal(
+    guestNet.activeMatchConfig?.mapMode,
+    'imperial_bastion',
+    'Guest activeMatchConfig.mapMode must stay synced when Host updates rules mid-match',
+  );
+
+  // Queue advance_round(2) followed immediately by Round 2 countdown & wall_drilled events + stale Round 1 snapshot
+  guestNet.handlePacket({
+    t: 'world_snapshot',
+    seq: 19,
+    roundNumber: 1,
+    phase: 'round_end',
+    scores: [1, 0],
+    ties: 0,
+    crateTimerSec: 12,
+    tanks: [],
+    projectiles: [],
+    crates: [],
+    mines: [],
+    spikeZones: [],
+  });
+  guestNet.handlePacket({
+    t: 'net_event',
+    event: { kind: 'advance_round', roundNumber: 2, crateTimerSec: 12, grid: gridB },
+  });
+  guestNet.handlePacket({
+    t: 'net_event',
+    event: { kind: 'fight_start' },
+  });
+  guestNet.handlePacket({
+    t: 'net_event',
+    event: { kind: 'wall_drilled', hitX: 250, hitY: 180 },
+  });
+
+  const firstEv = guestNet.shiftPendingEventOnGuest();
+  assert.equal(firstEv?.kind, 'advance_round');
+  guestNet.clearSnapshotsForOtherRounds(2);
+  assert.equal(
+    guestNet.consumeLatestSnapshotOnGuest(),
+    null,
+    'Stale Round 1 snapshot must be cleared on advance_round so dead tank state never bleeds into Round 2',
+  );
+
+  // Remaining Round 2 events MUST still be intact for the newly restarted Round 2 scene!
+  assert.equal(guestNet.shiftPendingEventOnGuest()?.kind, 'fight_start');
+  assert.equal(guestNet.shiftPendingEventOnGuest()?.kind, 'wall_drilled');
+  assert.equal(guestNet.shiftPendingEventOnGuest(), null);
 });

@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { AssetFactory } from '../art/AssetFactory';
 import {
+  ALL_SKILL_IDS,
   BATTLE_MODE_DESCRIPTORS,
   DESIGN_HEIGHT,
   DESIGN_WIDTH,
@@ -708,12 +709,14 @@ export class OnlineLobbyScene extends Phaser.Scene {
             true,
           )}  •  ${formatCrateSpawnIntervalLabel(st.powerUpSpawnIntervalSec, true)}  •  KỸ NĂNG: ${
             st.enabledSkills.length
-          }/10`,
+          }/${ALL_SKILL_IDS.length}`,
           {
             fontFamily: "'Segoe UI', 'Inter', sans-serif",
             fontSize: '11.5px',
             fontStyle: '800',
             color: UI_COLORS.inkMutedHex,
+            align: 'center',
+            wordWrap: { width: 492 },
           },
         )
         .setOrigin(0.5, 0.5);

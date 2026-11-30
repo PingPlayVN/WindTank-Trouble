@@ -348,53 +348,53 @@ export function createFlameProjectileTexture(
   tex.addCanvas(key, canvas);
 }
 
-export function createEmpOrbTexture(
+export function createBlackHoleOrbTexture(
   tex: Phaser.Textures.TextureManager,
   key: string,
   size: number,
 ): void {
   const { canvas, ctx } = makeCanvas(size, size);
   const c = size / 2;
-  const r = size * 0.42;
+  const r = size * 0.44;
 
-  ctx.fillStyle = '#0A0818';
-  ctx.strokeStyle = '#651FFF';
-  ctx.lineWidth = 1.6;
-  for (let i = 0; i < 4; i++) {
-    const a = (i * Math.PI) / 2 + Math.PI / 4;
-    ctx.beginPath();
-    ctx.moveTo(c + Math.cos(a - 0.3) * (r * 0.62), c + Math.sin(a - 0.3) * (r * 0.62));
-    ctx.lineTo(c + Math.cos(a) * (r * 1.12), c + Math.sin(a) * (r * 1.12));
-    ctx.lineTo(c + Math.cos(a + 0.3) * (r * 0.62), c + Math.sin(a + 0.3) * (r * 0.62));
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-  }
-
+  // Outer gravitational corona
+  const outer = ctx.createRadialGradient(c, c, r * 0.25, c, c, r);
+  outer.addColorStop(0, 'rgba(124, 77, 255, 0.95)');
+  outer.addColorStop(0.55, 'rgba(224, 64, 251, 0.72)');
+  outer.addColorStop(1, 'rgba(10, 4, 24, 0)');
+  ctx.fillStyle = outer;
   ctx.beginPath();
-  ctx.arc(c, c, r * 0.78, 0, Math.PI * 2);
-  ctx.fillStyle = '#0C091E';
+  ctx.arc(c, c, r, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Tilted relativistic accretion ellipse
+  ctx.save();
+  ctx.translate(c, c);
+  ctx.rotate(-0.45);
+  ctx.scale(1.0, 0.44);
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.92, 0, Math.PI * 2);
+  ctx.lineWidth = 4.2;
+  ctx.strokeStyle = '#FF9100';
+  ctx.stroke();
+  ctx.lineWidth = 2.0;
+  ctx.strokeStyle = '#FFFFFF';
+  ctx.stroke();
+  ctx.restore();
+
+  // Pitch-black Event Horizon Core with sharp cyan-violet photon ring
+  ctx.beginPath();
+  ctx.arc(c, c, r * 0.46, 0, Math.PI * 2);
+  ctx.fillStyle = '#030109';
   ctx.fill();
   ctx.lineWidth = 2.2;
-  ctx.strokeStyle = '#00E5FF';
+  ctx.strokeStyle = '#E040FB';
   ctx.stroke();
 
-  const glow = ctx.createRadialGradient(c, c, 0.8, c, c, r * 0.65);
-  glow.addColorStop(0, '#FFFFFF');
-  glow.addColorStop(0.5, '#00E5FF');
-  glow.addColorStop(1, '#651FFF');
-  ctx.fillStyle = glow;
   ctx.beginPath();
-  ctx.arc(c, c, r * 0.56, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.strokeStyle = '#FFEA00';
-  ctx.lineWidth = 2.0;
-  ctx.beginPath();
-  ctx.moveTo(c + 1, c - 5);
-  ctx.lineTo(c - 3.5, c + 0.5);
-  ctx.lineTo(c + 1.5, c + 0.5);
-  ctx.lineTo(c - 1, c + 5);
+  ctx.arc(c, c, r * 0.49, -0.7, 1.3);
+  ctx.lineWidth = 1.6;
+  ctx.strokeStyle = '#80D8FF';
   ctx.stroke();
 
   tex.addCanvas(key, canvas);

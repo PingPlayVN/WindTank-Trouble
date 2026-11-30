@@ -506,39 +506,69 @@ export class AudioManager {
     osc.stop(now + 0.52);
   }
 
-  playEmpLaunch(): void {
+  playBlackHoleLaunch(): void {
     const ctx = this.ensureReady();
     if (!ctx) return;
     const now = ctx.currentTime;
-    const vol = this.getGainScale() * 0.28;
+    const vol = this.getGainScale() * 0.32;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(520, now);
-    osc.frequency.exponentialRampToValueAtTime(190, now + 0.16);
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(340, now);
+    osc.frequency.exponentialRampToValueAtTime(95, now + 0.22);
     gain.gain.setValueAtTime(vol, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
     osc.connect(gain).connect(ctx.destination);
     osc.start(now);
-    osc.stop(now + 0.19);
+    osc.stop(now + 0.25);
   }
 
-  playEmpBlast(): void {
+  playBlackHoleOpen(): void {
     const ctx = this.ensureReady();
     if (!ctx) return;
     const now = ctx.currentTime;
-    const vol = this.getGainScale() * 0.38;
-    const osc = ctx.createOscillator();
+    const vol = this.getGainScale() * 0.36;
+    const sub = ctx.createOscillator();
     const gain = ctx.createGain();
-    osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(880, now);
-    osc.frequency.exponentialRampToValueAtTime(68, now + 0.34);
+    sub.type = 'triangle';
+    sub.frequency.setValueAtTime(165, now);
+    sub.frequency.exponentialRampToValueAtTime(48, now + 0.42);
     gain.gain.setValueAtTime(vol, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
-    osc.connect(gain).connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.38);
-    this.playFilteredNoise(ctx, now, 0.22, 2400, 'bandpass', vol * 0.72);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.44);
+    sub.connect(gain).connect(ctx.destination);
+    sub.start(now);
+    sub.stop(now + 0.46);
+    this.playFilteredNoise(ctx, now, 0.28, 950, 'bandpass', vol * 0.65);
+  }
+
+  playBlackHoleCollapse(): void {
+    const ctx = this.ensureReady();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const vol = this.getGainScale() * 0.46;
+    // Quick inward chirp -> massive deep supernova shockwave
+    const chirp = ctx.createOscillator();
+    const chirpGain = ctx.createGain();
+    chirp.type = 'sine';
+    chirp.frequency.setValueAtTime(220, now);
+    chirp.frequency.exponentialRampToValueAtTime(920, now + 0.08);
+    chirpGain.gain.setValueAtTime(vol * 0.45, now);
+    chirpGain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+    chirp.connect(chirpGain).connect(ctx.destination);
+    chirp.start(now);
+    chirp.stop(now + 0.11);
+
+    const boom = ctx.createOscillator();
+    const boomGain = ctx.createGain();
+    boom.type = 'sawtooth';
+    boom.frequency.setValueAtTime(190, now + 0.06);
+    boom.frequency.exponentialRampToValueAtTime(34, now + 0.54);
+    boomGain.gain.setValueAtTime(vol, now + 0.06);
+    boomGain.gain.exponentialRampToValueAtTime(0.001, now + 0.56);
+    boom.connect(boomGain).connect(ctx.destination);
+    boom.start(now + 0.06);
+    boom.stop(now + 0.58);
+    this.playFilteredNoise(ctx, now + 0.06, 0.36, 1600, 'lowpass', vol * 0.85);
   }
 
   playPhantomActivate(): void {

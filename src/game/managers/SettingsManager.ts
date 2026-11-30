@@ -508,21 +508,30 @@ export class SettingsManager {
         merged.maxCratesOnFloor = normalizeMaxCrates(parsed.maxCratesOnFloor);
       }
       if (Array.isArray(parsed.enabledSkills)) {
-        merged.enabledSkills = parsed.enabledSkills.filter((id): id is SkillId =>
-          VALID_SKILLS.has(id as SkillId),
+        const migratedRaw = parsed.enabledSkills.map((id) =>
+          (id as string) === 'emp' ? 'blackhole' : id,
+        );
+        merged.enabledSkills = Array.from(
+          new Set(
+            migratedRaw.filter((id): id is SkillId => VALID_SKILLS.has(id as SkillId)),
+          ),
         );
         const savedPoolVersion =
           typeof parsed.skillsPoolVersion === 'number' ? parsed.skillsPoolVersion : 1;
         if (savedPoolVersion < 2 && merged.enabledSkills.length > 0) {
-          const newPack: SkillId[] = ['emp', 'phantom', 'cryo', 'barrier', 'warp'];
+          const newPack: SkillId[] = ['blackhole', 'phantom', 'cryo', 'barrier', 'warp'];
           for (const sk of newPack) {
             if (!merged.enabledSkills.includes(sk)) {
               merged.enabledSkills.push(sk);
             }
           }
+        } else if (savedPoolVersion < 3 && merged.enabledSkills.length >= 14) {
+          if (!merged.enabledSkills.includes('blackhole')) {
+            merged.enabledSkills.push('blackhole');
+          }
         }
       }
-      merged.skillsPoolVersion = 2;
+      merged.skillsPoolVersion = 3;
       if (Array.isArray(parsed.playerIsAI) && parsed.playerIsAI.length === 4) {
         merged.playerIsAI = parsed.playerIsAI.map((v) => Boolean(v)) as [
           boolean,

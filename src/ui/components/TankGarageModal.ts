@@ -41,7 +41,7 @@ const PREVIEW_SUIT_CYCLE: Array<SkillId | null> = [
   'shield',
   'phantom',
   'cryo',
-  'emp',
+  'blackhole',
   'flame',
   'homing',
 ];

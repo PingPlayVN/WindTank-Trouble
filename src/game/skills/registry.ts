@@ -1,8 +1,8 @@
 import type { SkillId } from '../types/gameTypes';
 import { BARRIER_SKILL_DESCRIPTOR, fireBarrierSkill } from './items/barrierSkill';
+import { BLACKHOLE_SKILL_DESCRIPTOR, fireBlackHoleSkill } from './items/blackHoleSkill';
 import { CRYO_SKILL_DESCRIPTOR, fireCryoSkill } from './items/cryoSkill';
 import { DRILL_SKILL_DESCRIPTOR, fireDrillSkill } from './items/drillSkill';
-import { EMP_SKILL_DESCRIPTOR, fireEmpSkill } from './items/empSkill';
 import { FLAME_SKILL_DESCRIPTOR, fireFlameSkill } from './items/flameSkill';
 import { GATLING_SKILL_DESCRIPTOR, fireGatlingSkill } from './items/gatlingSkill';
 import { HOMING_SKILL_DESCRIPTOR, fireHomingSkill } from './items/homingSkill';
@@ -24,7 +24,7 @@ export const SKILL_DESCRIPTORS: readonly SkillDescriptor[] = [
   FLAME_SKILL_DESCRIPTOR,
   BARRIER_SKILL_DESCRIPTOR,
   SPIKE_SKILL_DESCRIPTOR,
-  EMP_SKILL_DESCRIPTOR,
+  BLACKHOLE_SKILL_DESCRIPTOR,
   DRILL_SKILL_DESCRIPTOR,
   SHIELD_SKILL_DESCRIPTOR,
   PHANTOM_SKILL_DESCRIPTOR,
@@ -48,7 +48,7 @@ export const SKILL_FIRE_HANDLERS: Readonly<Record<SkillId, SkillFireHandler>> = 
   flame: fireFlameSkill,
   barrier: fireBarrierSkill,
   spike: fireSpikeSkill,
-  emp: fireEmpSkill,
+  blackhole: fireBlackHoleSkill,
   drill: fireDrillSkill,
   shield: fireShieldSkill,
   phantom: firePhantomSkill,

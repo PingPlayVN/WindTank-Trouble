@@ -20,7 +20,7 @@ export const BARRIER_SKILL_DESCRIPTOR: SkillDescriptor = {
   traits: [
     '3 vách chắn năng lượng • Tồn tại 8.0s khóa chặt ô cửa mê cung ngay trước mũi xe',
     'Chặn đứng xe tăng, khóa đường Tên Lửa Định Vị & bật nảy đạn vật lý y như tường thật!',
-    'Có thể bị phá hủy sớm bởi Mũi Khoan, Laser, Thùng nổ TNT hoặc xung điện EMP',
+    'Có thể bị phá hủy sớm bởi Mũi Khoan, Laser, Thùng nổ TNT hoặc vụ nổ Hố Đen',
   ],
 };
 

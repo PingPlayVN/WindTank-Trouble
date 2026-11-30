@@ -87,6 +87,89 @@ export function rebuildArenaWalls(arena: BuiltArenaLayout): void {
 }
 
 /**
+ * Computes a deterministic 32-bit FNV-1a wall bitmask hash over `hWalls` and `vWalls`
+ * so even a single carved or mismatched wall produces a distinct sync signature.
+ */
+export function computeGridWallHash(grid: MazeGridData): string {
+  let hash = 0x811c9dc5;
+  hash = Math.imul(hash ^ grid.cols, 0x01000193) >>> 0;
+  hash = Math.imul(hash ^ grid.rows, 0x01000193) >>> 0;
+
+  let bitAcc = 0;
+  let bitCount = 0;
+  const pushBit = (b: boolean) => {
+    bitAcc = (bitAcc << 1) | (b ? 1 : 0);
+    bitCount++;
+    if (bitCount === 16) {
+      hash = Math.imul(hash ^ bitAcc, 0x01000193) >>> 0;
+      bitAcc = 0;
+      bitCount = 0;
+    }
+  };
+
+  for (let r = 0; r <= grid.rows; r++) {
+    const row = grid.hWalls[r];
+    for (let c = 0; c < grid.cols; c++) {
+      pushBit(Boolean(row?.[c]));
+    }
+  }
+  for (let r = 0; r < grid.rows; r++) {
+    const row = grid.vWalls[r];
+    for (let c = 0; c <= grid.cols; c++) {
+      pushBit(Boolean(row?.[c]));
+    }
+  }
+  if (bitCount > 0) {
+    hash = Math.imul(hash ^ ((bitAcc << (16 - bitCount)) | bitCount), 0x01000193) >>> 0;
+  }
+  return hash.toString(36);
+}
+
+export function computeArenaSyncKey(
+  arena: Pick<BuiltArenaLayout, 'grid' | 'originX' | 'originY' | 'cellSize'>,
+): string {
+  return `${arena.grid.cols}x${arena.grid.rows}@${arena.originX},${arena.originY},${arena.cellSize}#${computeGridWallHash(arena.grid)}`;
+}
+
+/**
+ * Reconciles `arena.grid` walls in-place when dimensions match, rebuilding `arena.walls`
+ * without requiring a disruptive scene restart.
+ */
+export function syncArenaGridWallsInPlace(
+  arena: BuiltArenaLayout,
+  sourceGrid: MazeGridData,
+): boolean {
+  if (arena.grid.cols !== sourceGrid.cols || arena.grid.rows !== sourceGrid.rows) {
+    return false;
+  }
+  let changed = false;
+  for (let r = 0; r <= sourceGrid.rows; r++) {
+    for (let c = 0; c < sourceGrid.cols; c++) {
+      const nextVal = Boolean(sourceGrid.hWalls[r]?.[c]);
+      if (arena.grid.hWalls[r][c] !== nextVal) {
+        arena.grid.hWalls[r][c] = nextVal;
+        changed = true;
+      }
+    }
+  }
+  for (let r = 0; r < sourceGrid.rows; r++) {
+    for (let c = 0; c <= sourceGrid.cols; c++) {
+      const nextVal = Boolean(sourceGrid.vWalls[r]?.[c]);
+      if (arena.grid.vWalls[r][c] !== nextVal) {
+        arena.grid.vWalls[r][c] = nextVal;
+        changed = true;
+      }
+    }
+  }
+  arena.grid.id = sourceGrid.id;
+  arena.grid.name = sourceGrid.name;
+  if (changed) {
+    rebuildArenaWalls(arena);
+  }
+  return changed;
+}
+
+/**
  * Converts a logical `MazeGridData` into world-space geometry (`BuiltArenaLayout`),
  * merging collinear wall segments into minimal AABB `WallRect`s with flush square corners.
  */

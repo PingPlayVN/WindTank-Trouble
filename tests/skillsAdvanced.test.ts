@@ -10,7 +10,11 @@ import {
   removeEnergyBarrierFromArena,
 } from '../src/game/skills/items/barrierSkill';
 import { findDirectCryoBurstVictims, findTanksInCryoZones } from '../src/game/skills/items/cryoSkill';
-import { computeEmpBlastImpact, repelProjectilesWithEmpPulse } from '../src/game/skills/items/empSkill';
+import {
+  applyBlackHolePullToTanks,
+  computeBlackHoleCollapseImpact,
+  swirlProjectilesInBlackHoles,
+} from '../src/game/skills/items/blackHoleSkill';
 import { stepFlameThermodynamics } from '../src/game/skills/items/flameSkill';
 import {
   computeArenaPerimeterWalls,
@@ -24,7 +28,11 @@ import {
   SKILL_DESCRIPTORS,
   SKILL_FIRE_HANDLERS,
 } from '../src/game/skills/registry';
-import type { ProximityMineState } from '../src/game/skills/types';
+import type { BlackHoleZoneState, ProximityMineState } from '../src/game/skills/types';
+import {
+  computeWeaponDamage,
+  isDirectHitLethalInClassicMode,
+} from '../src/game/systems/BattleModeSim';
 import { computeBotDecision } from '../src/game/systems/ai/aiBehaviorTree';
 import { createAISlotMemory } from '../src/game/systems/ai/aiTypes';
 import { resolveAllTankCollisions, stepProjectilesSimulation } from '../src/game/systems/CollisionSystem';
@@ -67,33 +75,44 @@ test('Wave 4 balance & Crescent Reaper: 0.9x tank speed, longer Flame reach, Gat
     'Gatling must have slight recoil bloom',
   );
 
-  // 3. Extended Flame reach (> 210px in open corridor)
-  const flameSpeed = BASE_GAMEPLAY.projectileSpeed * POWERUP_CONFIG.flameSpeedMultiplier;
-  const flame: ProjectileKinematics = {
-    id: 1,
-    ownerIndex: 0,
-    x: 0,
-    y: 0,
-    prevX: 0,
-    prevY: 0,
-    vx: flameSpeed,
-    vy: 0,
-    radius: POWERUP_CONFIG.flameStartRadius,
-    age: 0,
-    maxLifetime: POWERUP_CONFIG.flameLifetimeSec,
-    bounces: 0,
-    maxBounces: 4,
-    graceTimer: 0,
-    active: true,
-    variant: 'flame',
-    bounceBehavior: 'slide',
+  // 3. Flame reach scaled to 2/3 of previous 469px corridor reach (~313px)
+  const simulateFlameReach = (speedMul: number, lifetimeSec: number): number => {
+    const f: ProjectileKinematics = {
+      id: 1,
+      ownerIndex: 0,
+      x: 0,
+      y: 0,
+      prevX: 0,
+      prevY: 0,
+      vx: BASE_GAMEPLAY.projectileSpeed * speedMul,
+      vy: 0,
+      radius: POWERUP_CONFIG.flameStartRadius,
+      age: 0,
+      maxLifetime: lifetimeSec,
+      bounces: 0,
+      maxBounces: 4,
+      graceTimer: 0,
+      active: true,
+      variant: 'flame',
+      bounceBehavior: 'slide',
+    };
+    const dtStep = 1 / 60;
+    while (f.active) {
+      stepFlameThermodynamics([f], dtStep, 1.0);
+      stepProjectilesSimulation([f], [], [], dtStep);
+    }
+    return f.x;
   };
-  const dt = 1 / 60;
-  while (flame.active) {
-    stepFlameThermodynamics([flame], dt, 1.0);
-    stepProjectilesSimulation([flame], [], [], dt);
-  }
-  assert.ok(flame.x > 330, `Flame stream should reach > 330px, got ${flame.x.toFixed(1)}px`);
+  const legacyFlameReach = simulateFlameReach(1.96, 1.38);
+  const currentFlameReach = simulateFlameReach(
+    POWERUP_CONFIG.flameSpeedMultiplier,
+    POWERUP_CONFIG.flameLifetimeSec,
+  );
+  const reachRatio = currentFlameReach / legacyFlameReach;
+  assert.ok(
+    Math.abs(reachRatio - 2 / 3) < 0.025,
+    `Flame reach should be ~2/3 (0.667) of legacy reach (${legacyFlameReach.toFixed(1)}px), got ${currentFlameReach.toFixed(1)}px (ratio=${reachRatio.toFixed(3)})`,
+  );
   assert.ok(POWERUP_CONFIG.flameAmmo >= 75, 'Dense flame stream must carry >= 75 fuel units');
   assert.ok(POWERUP_CONFIG.flameCooldownSec <= 0.03, 'Dense flame stream cooldown must be <= 0.03s');
 
@@ -279,7 +298,7 @@ test('Crescent Reaper 4-Stage Simulation: Laser-Shaft stage (crescentScale=0) vs
   );
 });
 
-test('5 New Skills (#2 EMP, #3 Phantom, #4 Cryo, #5 Barrier, #6 Warp) physics & AI mastery work cleanly', () => {
+test('5 New Skills (#2 BlackHole, #3 Phantom, #4 Cryo, #5 Barrier, #6 Warp) physics & AI mastery work cleanly', () => {
   const grid = createEmptySolidGrid('new5', 'New 5 Skills Lab', 6, 4, 42);
   for (let r = 0; r < 4; r++) {
     for (let c = 1; c < 6; c++) grid.vWalls[r][c] = false;
@@ -333,7 +352,7 @@ test('5 New Skills (#2 EMP, #3 Phantom, #4 Cryo, #5 Barrier, #6 Warp) physics & 
     'Ejected tank must no longer overlap interior wall',
   );
 
-  // 2. Energy Barrier (`barrier`): seals open interior grid edge ahead, updates `arena.walls`, and shatters via Laser/EMP!
+  // 2. Energy Barrier (`barrier`): seals open interior grid edge ahead, updates `arena.walls`, and shatters via Laser/Black Hole!
   const architect: TankKinematics = {
     index: 0,
     ...cc(1, 1),
@@ -367,7 +386,7 @@ test('5 New Skills (#2 EMP, #3 Phantom, #4 Cryo, #5 Barrier, #6 Warp) physics & 
   );
   assert.deepEqual(laserHitIds, [501], 'Cross-map Laser beam must detect and shatter Energy Barrier');
 
-  // 3. Reworked EMP Storm Nova (`emp`): 2-pulse bullet hijack + line-of-sight Tesla zap + wall-piercing scramble!
+  // 3. Gravitational Black Hole (`blackhole`): swirls/hijacks projectiles, pulls unshielded tanks, and Supernova-collapses!
   const enemyMine: ProximityMineState = {
     id: 99,
     ownerIndex: 1,
@@ -379,44 +398,69 @@ test('5 New Skills (#2 EMP, #3 Phantom, #4 Cryo, #5 Barrier, #6 Warp) physics & 
     triggerRadius: 24,
     blastRadius: 44,
   };
-  const empImpact = computeEmpBlastImpact(
-    architect.x,
-    architect.y,
-    arena.cellSize * POWERUP_CONFIG.empBlastCellsRadius,
-    0,
+  const bhZone: BlackHoleZoneState = {
+    id: 401,
+    ownerIndex: 0,
+    x: architect.x,
+    y: architect.y,
+    pullRadius: arena.cellSize * POWERUP_CONFIG.blackHolePullCellsRadius,
+    collapseRadius: arena.cellSize * POWERUP_CONFIG.blackHoleCollapseCellsRadius,
+    age: 1.0,
+    duration: POWERUP_CONFIG.blackHoleDurationSec,
+  };
+
+  const blockedCollapse = computeBlackHoleCollapseImpact(
+    bhZone.x,
+    bhZone.y,
+    bhZone.collapseRadius,
     [architect, { ...rival, ...cc(2, 1) }],
     [enemyMine],
     [barrier!],
-    arena.cellSize * POWERUP_CONFIG.empZapCellsRadius,
     arena.walls,
   );
-  assert.deepEqual(empImpact.hitEnemyIndices, [1], 'EMP shockwave must hit rival tank through walls without hitting owner');
   assert.deepEqual(
-    empImpact.zappedEnemyIndices,
-    [],
-    'Solid barrier between (1,1) and (2,1) must block direct lethal Tesla Zap while still allowing EMP scramble!',
+    blockedCollapse.victimIndices,
+    [0],
+    'Solid barrier between (1,1) and (2,1) protects rival behind wall from collapse shockwave',
   );
-  assert.deepEqual(empImpact.clearedMineIds, [99], 'EMP shockwave must neutralize mines in radius');
-  assert.deepEqual(empImpact.clearedBarrierIds, [501], 'EMP shockwave must shatter Energy Barriers in radius');
+  assert.deepEqual(blockedCollapse.clearedMineIds, [99], 'Black Hole collapse must clear mines in radius');
+  assert.deepEqual(blockedCollapse.clearedBarrierIds, [501], 'Black Hole collapse must shatter Energy Barriers in radius');
 
   removeEnergyBarrierFromArena(barrier!, arena);
   assert.equal(arena.grid.vWalls[1][2], false);
 
-  const openEmpImpact = computeEmpBlastImpact(
-    architect.x,
-    architect.y,
-    arena.cellSize * POWERUP_CONFIG.empBlastCellsRadius,
-    0,
+  const pulledRival: TankKinematics = { ...rival, ...cc(2, 1) };
+  const shieldedRival: TankKinematics = { ...rival, index: 2, ...cc(2, 0) };
+  const startDist = Math.hypot(pulledRival.x - bhZone.x, pulledRival.y - bhZone.y);
+  const shieldedStartX = shieldedRival.x;
+  const pulledIds = applyBlackHolePullToTanks(
+    [bhZone],
+    [architect, pulledRival, shieldedRival],
+    new Set([2]),
+    new Set(),
+    arena.walls,
+    0.05,
+    arena.scaleRatio,
+  );
+  assert.ok(pulledIds.includes(1), 'Black Hole must pull unshielded enemy tanks');
+  assert.ok(
+    Math.hypot(pulledRival.x - bhZone.x, pulledRival.y - bhZone.y) < startDist,
+    'Pulled rival tank must be dragged closer toward the Black Hole singularity',
+  );
+  assert.equal(shieldedRival.x, shieldedStartX, 'Shielded tank must resist Black Hole gravitational pull');
+
+  const openCollapse = computeBlackHoleCollapseImpact(
+    bhZone.x,
+    bhZone.y,
+    bhZone.collapseRadius,
     [architect, { ...rival, ...cc(2, 1) }],
     [],
     [],
-    arena.cellSize * POWERUP_CONFIG.empZapCellsRadius,
     arena.walls,
   );
-  assert.deepEqual(
-    openEmpImpact.zappedEnemyIndices,
-    [1],
-    'Unoccluded close rival within 1.5 cells must be struck by High-Voltage Tesla Zap!',
+  assert.ok(
+    openCollapse.victimIndices.includes(1),
+    'Unoccluded rival inside collapseRadius must be hit by Supernova Collapse!',
   );
 
   const incomingEnemyShell: ProjectileKinematics = {
@@ -437,19 +481,34 @@ test('5 New Skills (#2 EMP, #3 Phantom, #4 Cryo, #5 Barrier, #6 Warp) physics & 
     active: true,
     variant: 'standard',
   };
-  const hijacked = repelProjectilesWithEmpPulse(
-    architect.x,
-    architect.y,
-    arena.cellSize * POWERUP_CONFIG.empBlastCellsRadius,
-    0,
+  const hijacked = swirlProjectilesInBlackHoles(
+    [bhZone],
     [incomingEnemyShell],
-    [architect, rival],
-    arena.walls,
+    1 / 60,
     arena.scaleRatio,
   );
-  assert.equal(hijacked.length, 1, 'EMP Nova must hijack incoming enemy projectiles inside radius');
-  assert.equal(incomingEnemyShell.ownerIndex, 0, 'Hijacked projectile must switch ownership to EMP caster');
-  assert.ok(incomingEnemyShell.vx > 280, 'Hijacked projectile must reverse outward at boosted speed!');
+  assert.equal(hijacked.length, 1, 'Black Hole must capture and hijack incoming enemy projectiles inside pullRadius');
+  assert.equal(incomingEnemyShell.ownerIndex, 0, 'Hijacked projectile must switch ownership to Black Hole caster');
+  assert.notEqual(incomingEnemyShell.vy, 0, 'Gravitational vortex must curve captured projectile trajectory tangentially!');
+
+  // 1-Life Mode balance: Black Hole orb & Supernova collapse are pure CC (0 direct lethal damage), while hijacked bullets still kill!
+  assert.equal(
+    isDirectHitLethalInClassicMode('blackhole_orb'),
+    false,
+    'Black Hole orb must NOT one-shot tanks in 1-life mode',
+  );
+  assert.equal(
+    isDirectHitLethalInClassicMode('blackhole_collapse'),
+    false,
+    'Black Hole collapse must NOT one-shot tanks in 1-life mode (pure CC + clears mines/barriers)',
+  );
+  assert.equal(
+    isDirectHitLethalInClassicMode('standard'),
+    true,
+    'Captured/swirled bullets must still eliminate tanks in 1-life mode',
+  );
+  assert.equal(computeWeaponDamage('blackhole_orb'), 24);
+  assert.equal(computeWeaponDamage('blackhole_collapse'), 68);
 
   // 4. Cryo Zone & Orb (`cryo`): slows BOTH owner & rivals by 2x (`0.5x`), freezes direct burst victims, and bounced orb hits owner!
   assert.equal(POWERUP_CONFIG.cryoDriftSpeedMultiplier, 0.5, 'Cryo Zone must slow movement speed by 2x (0.5x)');
@@ -525,15 +584,15 @@ test('5 New Skills (#2 EMP, #3 Phantom, #4 Cryo, #5 Barrier, #6 Warp) physics & 
   assert.deepEqual(departureVictims, [1], 'Departure Rift Explosion must hit enemies pursuing at current position');
   assert.deepEqual(arrivalVictims, [1], 'Arrival Rift Explosion at Warp Anchor must hit enemies camping near the anchor');
 
-  // 6. AI Mastery: EMP Nova bullet parry / close zap & Warp Anchor ambush recall!
+  // 6. AI Mastery: Black Hole orb launch + mid-flight detonation & Warp Anchor ambush recall!
   const aiMem = createAISlotMemory(0);
-  const empNovaDecision = computeBotDecision(
+  const bhFireDecision = computeBotDecision(
     {
       difficulty: 'super_hard',
       dt: 1 / 60,
       self: architect,
-      selfSkill: 'emp',
-      selfSkillAmmo: 2,
+      selfSkill: 'blackhole',
+      selfSkillAmmo: 1,
       selfAmmo: 10,
       selfShielded: false,
       selfReaperSweeping: false,
@@ -552,9 +611,58 @@ test('5 New Skills (#2 EMP, #3 Phantom, #4 Cryo, #5 Barrier, #6 Warp) physics & 
     new SeededRng(9),
   );
   assert.equal(
-    empNovaDecision.firePressed,
+    bhFireDecision.firePressed,
     true,
-    'AI holding EMP Storm Nova must immediately zap an unshielded close rival within 1.5 cells!',
+    'AI holding Black Hole facing an unoccluded rival in gravity range must launch the Gravity Core!',
+  );
+
+  const bhRemoteDetonateDecision = computeBotDecision(
+    {
+      difficulty: 'super_hard',
+      dt: 1 / 60,
+      self: architect,
+      selfSkill: null,
+      selfSkillAmmo: 0,
+      selfAmmo: 10,
+      selfShielded: false,
+      hasActiveBlackHoleOrb: true,
+      selfReaperSweeping: false,
+      selfChargingLaser: false,
+      canFire: true,
+      tanks: [architect, { ...rival, ...cc(2, 1) }],
+      shieldedTankIndices: new Set(),
+      reaperTankIndices: new Set(),
+      projectiles: [
+        {
+          id: 88,
+          ownerIndex: 0,
+          ...cc(2, 1),
+          prevX: cc(2, 1).x - 4,
+          prevY: cc(2, 1).y,
+          vx: 160,
+          vy: 0,
+          radius: 7,
+          age: 0.25,
+          maxLifetime: 1.25,
+          bounces: 0,
+          maxBounces: 3,
+          graceTimer: 0,
+          active: true,
+          variant: 'blackhole_orb',
+        },
+      ],
+      crates: [],
+      spikeZones: [],
+      mines: [],
+      arena,
+    },
+    createAISlotMemory(0),
+    new SeededRng(10),
+  );
+  assert.equal(
+    bhRemoteDetonateDecision.firePressed,
+    true,
+    'AI with an in-flight Black Hole orb right next to a rival must remotely open the Black Hole!',
   );
 
   const warpRecallDecision = computeBotDecision(
@@ -597,4 +705,55 @@ test('5 New Skills (#2 EMP, #3 Phantom, #4 Cryo, #5 Barrier, #6 Warp) physics & 
     true,
     'AI with a placed Warp Anchor must immediately teleport back when an unshielded enemy steps onto its anchor!',
   );
+});
+
+test('Skill balance & 20s unused skill auto-revert: Scatter 1-shot, Homing 1.5s delay, and 20s idle timeout', async () => {
+  const { stepSkillIdleTimeout, tryApplyCratePickup } = await import('../src/game/skills/crateSim');
+
+  // 1. Scatter reduced to 1 shot
+  assert.equal(POWERUP_CONFIG.scatterAmmo, 1, 'Scatter skill must grant 1 shot');
+  assert.equal(getSkillDescriptor('scatter').ammo, 1, 'Scatter descriptor ammo must be 1');
+
+  // 2. Homing delay reduced by 1s (2.5s -> 1.5s)
+  assert.equal(POWERUP_CONFIG.homingBallisticSec, 1.5, 'Homing missile ballistic delay must be 1.5s');
+
+  // 3. Unused skill reverts to default after 20s
+  assert.equal(POWERUP_CONFIG.skillHoldTimeoutSec, 20, 'Skill hold timeout must be 20s');
+  const picked = tryApplyCratePickup({ skill: null, ammo: 0, chargingLaserRemaining: 0 }, 'mine');
+  assert.equal(picked.pickedUp, true);
+  assert.equal(picked.nextState.idleExpireRemaining, 20);
+
+  // After 19.5s unused -> still holding skill
+  const after19_5 = stepSkillIdleTimeout(picked.nextState, 19.5);
+  assert.equal(after19_5.expired, false);
+  assert.equal(after19_5.nextState.skill, 'mine');
+  assert.ok(Math.abs((after19_5.nextState.idleExpireRemaining ?? 0) - 0.5) < 1e-6);
+
+  // After another 0.6s (total 20.1s unused) -> reverts to normal tank (skill: null, ammo: 0)
+  const after20_1 = stepSkillIdleTimeout(after19_5.nextState, 0.6);
+  assert.equal(after20_1.expired, true);
+  assert.equal(after20_1.nextState.skill, null);
+  assert.equal(after20_1.nextState.ammo, 0);
+
+  // Active Laser charge, Reaper sweep, or planted Warp beacon must NOT expire mid-action
+  const chargingLaser = {
+    skill: 'laser' as const,
+    ammo: 1,
+    chargingLaserRemaining: 1.2,
+    idleExpireRemaining: 0.2,
+  };
+  const duringCharge = stepSkillIdleTimeout(chargingLaser, 1.0);
+  assert.equal(duringCharge.expired, false);
+  assert.equal(duringCharge.nextState.skill, 'laser');
+
+  const plantedWarp = {
+    skill: 'warp' as const,
+    ammo: 1,
+    chargingLaserRemaining: 0,
+    warpBeaconPlaced: true,
+    idleExpireRemaining: 0.2,
+  };
+  const duringWarp = stepSkillIdleTimeout(plantedWarp, 1.0);
+  assert.equal(duringWarp.expired, false);
+  assert.equal(duringWarp.nextState.skill, 'warp');
 });

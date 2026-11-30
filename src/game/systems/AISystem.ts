@@ -118,10 +118,12 @@ export class AISystem {
         selfShielded: tank.isShielded(),
         selfPhantom: tank.isPhantom(),
         selfWarpBeaconPlaced: tank.isWarpBeaconPlaced(),
-        hasActiveEmpOrb: powerUpSystem.hasActiveEmpOrb(tank.index),
+        hasActiveBlackHoleOrb: powerUpSystem.hasActiveBlackHoleOrb(tank.index),
         selfReaperSweeping: tank.isReaperSweeping(),
         selfChargingLaser: tank.isChargingLaser(),
-        canFire: tank.canFire() || (!tank.isFrozen() && !tank.isEmpJammed() && powerUpSystem.hasActiveEmpOrb(tank.index)),
+        canFire:
+          tank.canFire() ||
+          (!tank.isFrozen() && powerUpSystem.hasActiveBlackHoleOrb(tank.index)),
         tanks: tankKinematics,
         shieldedTankIndices: shieldedIndices,
         reaperTankIndices: reaperIndices,

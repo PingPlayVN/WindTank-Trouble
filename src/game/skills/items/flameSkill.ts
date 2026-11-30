@@ -14,9 +14,9 @@ export const FLAME_SKILL_DESCRIPTOR: SkillDescriptor = {
   ammoLabel: '80 LUỒNG LỬA DÀY',
   accentColor: 0xff3d00,
   accentHex: '#FF3D00',
-  summary: 'Phun bão lửa dày đặc tầm cực xa dọc hành lang, đốt cháy cả xe địch lẫn đạn bay tới.',
+  summary: 'Phun bão lửa dày đặc tầm trung dọc hành lang, đốt cháy cả xe địch lẫn đạn bay tới.',
   traits: [
-    'Bình nhiên liệu 80 nhịp phun kép siêu dày, vươn xa xuyên suốt cả dãy hành lang dài!',
+    'Bình nhiên liệu 80 nhịp phun kép siêu dày, càn quét áp sát & khóa chặt hành lang tầm trung!',
     'ĐỐT CHÁY & TIÊU HỦY toàn bộ đạn vật lý bay ngược chiều vào biển lửa',
     'Trượt ôm theo góc tường mê cung kèm tàn lửa & khói nhiệt hạch rực cháy',
   ],

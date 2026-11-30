@@ -297,8 +297,8 @@ export class ResultScene extends Phaser.Scene {
     }
 
     if (peerMultiplayer.getRole() === 'guest') {
-      const events = peerMultiplayer.drainPendingEventsOnGuest();
-      for (const ev of events) {
+      let ev = peerMultiplayer.shiftPendingEventOnGuest();
+      while (ev !== null) {
         if (ev.kind === 'rematch_start') {
           this.scene.start('GameScene', {
             freshMatch: true,
@@ -307,6 +307,7 @@ export class ResultScene extends Phaser.Scene {
           });
           return;
         }
+        ev = peerMultiplayer.shiftPendingEventOnGuest();
       }
     }
   }

@@ -9,7 +9,7 @@ export * from './items/cryoSkill';
 export * from './items/flameSkill';
 export * from './items/barrierSkill';
 export * from './items/spikeSkill';
-export * from './items/empSkill';
+export * from './items/blackHoleSkill';
 export * from './items/drillSkill';
 export * from './items/shieldSkill';
 export * from './items/phantomSkill';

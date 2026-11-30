@@ -102,13 +102,13 @@ export interface NetTankSnapshot {
   hasArmor?: boolean;
   skill: SkillId | null;
   skillAmmo: number;
+  skillExpireRemaining?: number;
   chargingLaserRemaining: number;
   reaperWindupRemaining: number;
   reaperDeployRemaining?: number;
   reaperSpinRemaining: number;
   shieldRemaining: number;
   phantomRemaining?: number;
-  empJamRemaining?: number;
   frozenRemaining?: number;
   cryoChillRatio?: number;
   onIceFloor?: boolean;
@@ -164,6 +164,17 @@ export interface NetCryoZoneSnapshot {
   duration: number;
 }
 
+export interface NetBlackHoleZoneSnapshot {
+  id: number;
+  ownerIndex: PlayerIndex;
+  x: number;
+  y: number;
+  pullRadius: number;
+  collapseRadius: number;
+  age: number;
+  duration: number;
+}
+
 export interface NetBarrierSnapshot {
   id: number;
   ownerIndex: PlayerIndex;
@@ -202,6 +213,7 @@ export interface WorldSnapshotPacket {
   mines: NetMineSnapshot[];
   spikeZones: NetSpikeZoneSnapshot[];
   cryoZones?: NetCryoZoneSnapshot[];
+  blackHoleZones?: NetBlackHoleZoneSnapshot[];
   barriers?: NetBarrierSnapshot[];
   warpBeacons?: NetWarpBeaconSnapshot[];
   barrels?: NetBarrelSnapshot[];
@@ -212,7 +224,7 @@ export type NetGameEvent =
   | { kind: 'fight_start' }
   | {
       kind: 'muzzle_fx';
-      variant: 'standard' | 'gatling' | 'flame' | 'scatter' | 'drill' | 'emp_orb' | 'cryo_orb';
+      variant: 'standard' | 'gatling' | 'flame' | 'scatter' | 'drill' | 'blackhole_orb' | 'cryo_orb';
       x: number;
       y: number;
       angle: number;
@@ -234,13 +246,15 @@ export type NetGameEvent =
         | 'mine_blast'
         | 'reaper_unfurl'
         | 'bullet_burned'
-        | 'emp_blast'
+        | 'blackhole_open'
+        | 'blackhole_collapse'
         | 'phantom_activate'
         | 'cryo_shatter'
         | 'barrier_deploy'
         | 'barrier_shatter'
         | 'warp_plant'
-        | 'warp_teleport';
+        | 'warp_teleport'
+        | 'suit_revert';
       x: number;
       y: number;
       x2?: number;
@@ -354,6 +368,8 @@ export class PeerMultiplayerManager {
   private latestSnapshot: WorldSnapshotPacket | null = null;
   private pendingNetEvents: NetGameEvent[] = [];
   private peerDisconnectedDuringMatch = false;
+  private lastArenaSyncReqAtMs = 0;
+  private lastArenaSyncReqRound = -1;
 
   private readonly lobbyListeners = new Set<LobbyListener>();
   private readonly matchStartListeners = new Set<MatchStartListener>();
@@ -365,6 +381,15 @@ export class PeerMultiplayerManager {
 
   requestArenaSyncFromHost(roundNumber: number): void {
     if (this.state.role !== 'guest' || !this.state.connected) return;
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (
+      roundNumber === this.lastArenaSyncReqRound &&
+      now - this.lastArenaSyncReqAtMs < 350
+    ) {
+      return;
+    }
+    this.lastArenaSyncReqRound = roundNumber;
+    this.lastArenaSyncReqAtMs = now;
     this.sendRaw({ t: 'request_arena_sync', roundNumber });
   }
 
@@ -1003,6 +1028,8 @@ export class PeerMultiplayerManager {
     this.snapshotSeq = 0;
     this.latestSnapshot = null;
     this.pendingNetEvents = [];
+    this.lastArenaSyncReqAtMs = 0;
+    this.lastArenaSyncReqRound = -1;
     this.lastConsumedGuestFireCount = 0;
     this.guestFirePendingCount = 0;
     this.latestGuestInput = {
@@ -1068,9 +1095,24 @@ export class PeerMultiplayerManager {
     return snap;
   }
 
+  clearSnapshotsForOtherRounds(expectedRound: number): void {
+    if (this.latestSnapshot && this.latestSnapshot.roundNumber !== expectedRound) {
+      this.latestSnapshot = null;
+    }
+  }
+
+  clearLatestSnapshotOnGuest(): void {
+    this.latestSnapshot = null;
+  }
+
   sendEvent(event: NetGameEvent): void {
     if (this.state.role !== 'host' || !this.state.connected) return;
     this.sendRaw({ t: 'net_event', event });
+  }
+
+  shiftPendingEventOnGuest(): NetGameEvent | null {
+    if (this.pendingNetEvents.length === 0) return null;
+    return this.pendingNetEvents.shift() ?? null;
   }
 
   drainPendingEventsOnGuest(): NetGameEvent[] {
@@ -1120,6 +1162,19 @@ export class PeerMultiplayerManager {
           this.state.powerUpSpawnIntervalSec = pkt.powerUpSpawnIntervalSec;
           this.state.maxCratesOnFloor = pkt.maxCratesOnFloor;
           this.state.enabledSkills = [...pkt.enabledSkills];
+          if (this.activeMatchConfig) {
+            this.activeMatchConfig.mapMode = pkt.mapMode;
+            this.activeMatchConfig.battleMode = pkt.battleMode ?? 'classic';
+            this.activeMatchConfig.maxArmorHp = pkt.maxArmorHp ?? 100;
+            this.activeMatchConfig.tntBarrelsOption = pkt.tntBarrelsOption ?? 'auto';
+            this.activeMatchConfig.winningScore = pkt.winningScore;
+            this.activeMatchConfig.powerUpSpawnIntervalSec = pkt.powerUpSpawnIntervalSec;
+            this.activeMatchConfig.maxCratesOnFloor = pkt.maxCratesOnFloor;
+            this.activeMatchConfig.enabledSkills = [...pkt.enabledSkills];
+            if (typeof pkt.skinStatsEnabled === 'boolean') {
+              this.activeMatchConfig.skinStatsEnabled = pkt.skinStatsEnabled;
+            }
+          }
           this.emitLobbyChange();
         }
         return;

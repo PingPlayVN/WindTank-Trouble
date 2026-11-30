@@ -39,7 +39,7 @@ test('Weighted crate drops match 36/28/22/14 power distribution and place crates
     flame: 0.08,
     barrier: 0.08,
     spike: 0.07,
-    emp: 0.07,
+    blackhole: 0.07,
     drill: 0.07,
     shield: 0.06,
     phantom: 0.06,

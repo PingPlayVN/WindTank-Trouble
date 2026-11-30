@@ -58,6 +58,7 @@ export interface PlayerSkillState {
   skill: SkillId | null;
   ammo: number;
   chargingLaserRemaining: number;
+  idleExpireRemaining?: number;
   reaperWindupRemaining?: number;
   reaperDeployRemaining?: number;
   reaperSpinRemaining?: number;
@@ -109,6 +110,17 @@ export interface WarpBeaconState {
   maxDuration: number;
 }
 
+export interface BlackHoleZoneState {
+  id: number;
+  ownerIndex: PlayerIndex;
+  x: number;
+  y: number;
+  pullRadius: number;
+  collapseRadius: number;
+  age: number;
+  duration: number;
+}
+
 export interface SkillFireContext {
   tank: Tank;
   walls: readonly WallRect[];
@@ -125,7 +137,7 @@ export interface SkillFireContext {
   allocateEntityId: () => number;
   deployMineVisual: (state: ProximityMineState) => void;
   registerBarrier: (barrier: EnergyBarrierState) => void;
-  queueEmpBlast: (x: number, y: number, ownerIndex: PlayerIndex) => void;
+  detonateActiveBlackHoleOrb: (ownerIndex: PlayerIndex) => boolean;
   executeWarpAction: (tank: Tank) => { fired: boolean; hudDirty: boolean };
 }
 

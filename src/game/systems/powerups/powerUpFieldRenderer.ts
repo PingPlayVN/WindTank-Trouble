@@ -13,9 +13,10 @@ export function renderPowerUpFieldVisuals(ctx: PowerUpFieldRenderContext): void 
     spikeZones,
     mines,
     cryoZones,
+    blackHoleZones,
     barriers,
     warpBeacons,
-    activeEmpCataclysms,
+    activeBlackHoleCataclysms,
     activeWarpCataclysms,
     huntedTargetIndices,
     zoneGraphics,
@@ -62,24 +63,22 @@ export function renderPowerUpFieldVisuals(ctx: PowerUpFieldRenderContext): void 
   reaperShadowGraphics.clear();
   reaperGraphics.clear();
 
-  // A. Live High-Voltage Tesla Zap Range Ring (`1.5` cells) around any tank holding `emp`!
+  // A. Live Gravitational Event-Horizon Guide around any tank holding `blackhole`!
   for (const t of tanks) {
-    if (!t.kinematics.alive || t.getEquippedSkill() !== 'emp') continue;
-    const zapR = arena.cellSize * POWERUP_CONFIG.empZapCellsRadius;
-    const pulse = 0.72 + 0.28 * Math.sin(animClock * 12);
-    zoneGraphics.lineStyle(2.0 * scale, 0x0c091e, 0.34 * pulse);
-    zoneGraphics.strokeCircle(t.kinematics.x, t.kinematics.y, zapR);
-    const segs = 16;
+    if (!t.kinematics.alive || t.getEquippedSkill() !== 'blackhole') continue;
+    const guideR = arena.cellSize * 1.1;
+    const pulse = 0.72 + 0.28 * Math.sin(animClock * 9);
+    const segs = 12;
     for (let sIdx = 0; sIdx < segs; sIdx += 2) {
-      const a0 = animClock * 1.8 + (sIdx / segs) * Math.PI * 2;
-      const a1 = a0 + (Math.PI * 2) / (segs * 1.65);
+      const a0 = -animClock * 2.1 + (sIdx / segs) * Math.PI * 2;
+      const a1 = a0 + (Math.PI * 2) / (segs * 1.6);
       zoneGraphics.lineStyle(
         2.0 * scale,
-        sIdx % 4 === 0 ? 0xffea00 : 0x651fff,
-        0.74 * pulse,
+        sIdx % 4 === 0 ? 0xe040fb : 0x7c4dff,
+        0.72 * pulse,
       );
       zoneGraphics.beginPath();
-      zoneGraphics.arc(t.kinematics.x, t.kinematics.y, zapR, a0, a1, false);
+      zoneGraphics.arc(t.kinematics.x, t.kinematics.y, guideR, a0, a1, false);
       zoneGraphics.strokePath();
     }
   }
@@ -319,163 +318,156 @@ export function renderPowerUpFieldVisuals(ctx: PowerUpFieldRenderContext): void 
     }
   }
 
-  // F. Reaper-Class 60-FPS Frame-Animated EMP Thunder-God Array
-  for (let i = activeEmpCataclysms.length - 1; i >= 0; i--) {
-    const emp = activeEmpCataclysms[i];
-    emp.age += dt;
-    if (emp.age >= emp.duration) {
-      activeEmpCataclysms.splice(i, 1);
+  // F. Relativistic 60-FPS Active Black Hole Singularity Wells (`blackHoleZones`)!
+  for (const bh of blackHoleZones) {
+    const lifeFrac = Math.max(0, Math.min(1, bh.age / Math.max(0.1, bh.duration)));
+    const rem = bh.duration - bh.age;
+    const birthScale = bh.age < 0.22 ? 1 - Math.pow(1 - bh.age / 0.22, 3) : 1.0;
+    const collapseCrunch = rem < 0.42 ? Math.max(0.35, 0.35 + (rem / 0.42) * 0.65) : 1.0;
+    const urgentPulse = rem < 1.0 ? 0.65 + 0.35 * Math.abs(Math.sin(rem * 24)) : 1.0;
+    const pullR = bh.pullRadius * birthScale;
+    const diskR = bh.collapseRadius * 0.86 * birthScale * collapseCrunch;
+    const coreR = Math.max(10 * scale, bh.collapseRadius * 0.22 * birthScale * collapseCrunch);
+
+    // 1. Outer gravitational pull horizon boundary + inward spiral guide arcs
+    zoneGraphics.fillStyle(0x0c041e, 0.14 * urgentPulse);
+    zoneGraphics.fillCircle(bh.x, bh.y, pullR);
+    zoneGraphics.lineStyle(1.8 * scale, 0x7c4dff, 0.38 * urgentPulse);
+    zoneGraphics.strokeCircle(bh.x, bh.y, pullR);
+
+    const outerSegs = 18;
+    for (let sIdx = 0; sIdx < outerSegs; sIdx += 2) {
+      const a0 = -animClock * 1.4 + (sIdx / outerSegs) * Math.PI * 2;
+      const a1 = a0 + (Math.PI * 2) / (outerSegs * 1.8);
+      zoneGraphics.lineStyle(2.2 * scale, sIdx % 4 === 0 ? 0xe040fb : 0x00e5ff, 0.55 * urgentPulse);
+      zoneGraphics.beginPath();
+      zoneGraphics.arc(bh.x, bh.y, pullR, a0, a1, false);
+      zoneGraphics.strokePath();
+    }
+
+    // 2. Danger collapse-blast preview ring during final 1.2s
+    if (rem < 1.2) {
+      zoneGraphics.lineStyle(2.4 * scale, 0xff9100, 0.55 * urgentPulse);
+      zoneGraphics.strokeCircle(bh.x, bh.y, bh.collapseRadius);
+    }
+
+    // 3. Three Counter-Rotating Logarithmic Accretion Spiral Arms (Obsidian contrast shroud + blazing plasma!)
+    const spinBase = -animClock * (4.4 + lifeFrac * 3.8);
+    for (let arm = 0; arm < 3; arm++) {
+      const baseAng = spinBase + (arm * Math.PI * 2) / 3;
+      const steps = 14;
+      const pts: Array<{ x: number; y: number }> = [];
+      for (let st = 0; st <= steps; st++) {
+        const u = st / steps;
+        const rad = coreR * 0.9 + (pullR * 0.82 - coreR * 0.9) * Math.pow(u, 1.15);
+        const ang = baseAng + u * 2.55;
+        pts.push({
+          x: bh.x + Math.cos(ang) * rad,
+          y: bh.y + Math.sin(ang) * rad,
+        });
+      }
+
+      reaperShadowGraphics.lineStyle(6.8 * scale, 0x060212, 0.72);
+      reaperShadowGraphics.beginPath();
+      for (let st = 0; st < pts.length; st++) {
+        if (st === 0) reaperShadowGraphics.moveTo(pts[st].x, pts[st].y);
+        else reaperShadowGraphics.lineTo(pts[st].x, pts[st].y);
+      }
+      reaperShadowGraphics.strokePath();
+
+      const armCol = arm === 0 ? 0xe040fb : arm === 1 ? 0xff9100 : 0x00e5ff;
+      reaperGraphics.lineStyle(3.2 * scale, armCol, 0.82 * urgentPulse);
+      reaperGraphics.beginPath();
+      for (let st = 0; st < pts.length; st++) {
+        if (st === 0) reaperGraphics.moveTo(pts[st].x, pts[st].y);
+        else reaperGraphics.lineTo(pts[st].x, pts[st].y);
+      }
+      reaperGraphics.strokePath();
+    }
+
+    // 4. Tilted Relativistic Einstein Accretion Disk Ellipses
+    for (const [tiltSpeed, col, ratioY] of [
+      [-2.8, 0xff9100, 0.44],
+      [3.6, 0xe040fb, 0.36],
+    ] as const) {
+      const tilt = animClock * tiltSpeed + bh.id * 0.7;
+      reaperShadowGraphics.lineStyle(7.2 * scale, 0x05020e, 0.78);
+      reaperGraphics.lineStyle(3.0 * scale, col, 0.92 * urgentPulse);
+      for (const gfx of [reaperShadowGraphics, reaperGraphics]) {
+        gfx.beginPath();
+        for (let k = 0; k <= 24; k++) {
+          const t = (k / 24) * Math.PI * 2;
+          const lx = Math.cos(t) * diskR;
+          const ly = Math.sin(t) * diskR * ratioY;
+          const px = bh.x + lx * Math.cos(tilt) - ly * Math.sin(tilt);
+          const py = bh.y + lx * Math.sin(tilt) + ly * Math.cos(tilt);
+          if (k === 0) gfx.moveTo(px, py);
+          else gfx.lineTo(px, py);
+        }
+        gfx.strokePath();
+      }
+    }
+
+    // 5. Trapped orbiting matter particles spiraling inward
+    for (let m = 0; m < 8; m++) {
+      const cycle = (animClock * 1.45 + m * 0.125) % 1;
+      const mRad = coreR + (pullR * 0.86 - coreR) * (1 - cycle);
+      const mAng = -animClock * (5.2 + cycle * 4) + (m * Math.PI) / 4;
+      const mx = bh.x + Math.cos(mAng) * mRad;
+      const my = bh.y + Math.sin(mAng) * mRad;
+      reaperGraphics.fillStyle(m % 2 === 0 ? 0xffffff : 0x80d8ff, 0.92 * (1 - cycle * 0.35));
+      reaperGraphics.fillCircle(mx, my, (2.1 + (1 - cycle) * 1.4) * scale);
+    }
+
+    // 6. Pitch-black Event Horizon Core + Blinding Photon Ring
+    reaperShadowGraphics.fillStyle(0x020107, 0.99);
+    reaperShadowGraphics.fillCircle(bh.x, bh.y, coreR);
+    reaperGraphics.lineStyle(5.2 * scale, 0x7c4dff, 0.85 * urgentPulse);
+    reaperGraphics.strokeCircle(bh.x, bh.y, coreR * 1.06);
+    reaperGraphics.lineStyle(2.4 * scale, 0xffffff, 0.98);
+    reaperGraphics.strokeCircle(bh.x, bh.y, coreR * 0.98);
+  }
+
+  // F-2. Supernova Collapse Shockwave Cataclysm (`activeBlackHoleCataclysms`)!
+  for (let i = activeBlackHoleCataclysms.length - 1; i >= 0; i--) {
+    const cat = activeBlackHoleCataclysms[i];
+    cat.age += dt;
+    if (cat.age >= cat.duration) {
+      activeBlackHoleCataclysms.splice(i, 1);
       continue;
     }
-    const p = emp.age / emp.duration;
-    const expand = p < 0.16 ? 1 - Math.pow(1 - p / 0.16, 3) : 1.0;
-    const fade = p > 0.62 ? Math.max(0, 1 - (p - 0.62) / 0.38) : 1.0;
-    const r = emp.radius * expand;
+    const p = cat.age / cat.duration;
+    const expand = p < 0.2 ? 1 - Math.pow(1 - p / 0.2, 3) : 1.0;
+    const fade = p > 0.45 ? Math.max(0, 1 - (p - 0.45) / 0.55) : 1.0;
+    const r = cat.radius * expand;
 
-    reaperShadowGraphics.fillStyle(0x080618, 0.16 * fade);
-    reaperShadowGraphics.fillCircle(emp.x, emp.y, r);
-    reaperShadowGraphics.lineStyle(9.5 * scale, 0x080618, 0.92 * fade);
-    reaperShadowGraphics.strokeCircle(emp.x, emp.y, r);
-    reaperShadowGraphics.lineStyle(5.5 * scale, 0x080618, 0.85 * fade);
-    reaperShadowGraphics.strokeCircle(emp.x, emp.y, r * 0.64);
+    reaperShadowGraphics.fillStyle(0x060212, 0.22 * fade);
+    reaperShadowGraphics.fillCircle(cat.x, cat.y, r);
+    reaperShadowGraphics.lineStyle(11 * scale, 0x060212, 0.88 * fade);
+    reaperShadowGraphics.strokeCircle(cat.x, cat.y, r);
 
-    const runeSpin = emp.age * 3.6;
-    for (const starOffset of [0, Math.PI / 3]) {
-      reaperShadowGraphics.lineStyle(4.8 * scale, 0x080618, 0.78 * fade);
-      reaperShadowGraphics.beginPath();
-      for (let v = 0; v < 3; v++) {
-        const va = runeSpin + starOffset + (v * Math.PI * 2) / 3;
-        const vx = emp.x + Math.cos(va) * (r * 0.88);
-        const vy = emp.y + Math.sin(va) * (r * 0.88);
-        if (v === 0) reaperShadowGraphics.moveTo(vx, vy);
-        else reaperShadowGraphics.lineTo(vx, vy);
-      }
-      reaperShadowGraphics.closePath();
-      reaperShadowGraphics.strokePath();
+    reaperGraphics.lineStyle(12 * scale, 0x7c4dff, 0.62 * fade);
+    reaperGraphics.strokeCircle(cat.x, cat.y, r);
+    reaperGraphics.lineStyle(4.2 * scale, 0xe040fb, 0.96 * fade);
+    reaperGraphics.strokeCircle(cat.x, cat.y, r * 0.94);
+    reaperGraphics.lineStyle(3.0 * scale, 0xff9100, 0.92 * fade);
+    reaperGraphics.strokeCircle(cat.x, cat.y, r * 0.68);
 
-      reaperGraphics.lineStyle(2.4 * scale, starOffset === 0 ? 0x651fff : 0x00e5ff, 0.92 * fade);
-      reaperGraphics.beginPath();
-      for (let v = 0; v < 3; v++) {
-        const va = runeSpin + starOffset + (v * Math.PI * 2) / 3;
-        const vx = emp.x + Math.cos(va) * (r * 0.88);
-        const vy = emp.y + Math.sin(va) * (r * 0.88);
-        if (v === 0) reaperGraphics.moveTo(vx, vy);
-        else reaperGraphics.lineTo(vx, vy);
-      }
-      reaperGraphics.closePath();
-      reaperGraphics.strokePath();
+    // Twin Relativistic Polar Gamma-Ray Jets spinning outward
+    const jetAng = cat.age * 4.5 + 0.4;
+    for (const dir of [-1, 1]) {
+      const jx = cat.x + Math.cos(jetAng) * r * 1.18 * dir;
+      const jy = cat.y + Math.sin(jetAng) * r * 1.18 * dir;
+      reaperShadowGraphics.lineStyle(9 * scale, 0x060212, 0.78 * fade);
+      reaperShadowGraphics.lineBetween(cat.x, cat.y, jx, jy);
+      reaperGraphics.lineStyle(5 * scale, 0x00e5ff, 0.9 * fade);
+      reaperGraphics.lineBetween(cat.x, cat.y, jx, jy);
+      reaperGraphics.lineStyle(2.2 * scale, 0xffffff, 1.0 * fade);
+      reaperGraphics.lineBetween(cat.x, cat.y, jx, jy);
     }
 
-    reaperGraphics.lineStyle(10 * scale, 0x651fff, 0.65 * fade);
-    reaperGraphics.strokeCircle(emp.x, emp.y, r);
-    reaperGraphics.lineStyle(3.6 * scale, 0x00e5ff, 0.98 * fade);
-    reaperGraphics.strokeCircle(emp.x, emp.y, r);
-    reaperGraphics.lineStyle(2.4 * scale, 0xffea00, 0.9 * fade);
-    reaperGraphics.strokeCircle(emp.x, emp.y, r * 0.64);
-
-    for (let k = 0; k < 16; k++) {
-      const a = -runeSpin * 1.4 + (k / 16) * Math.PI * 2;
-      reaperGraphics.lineStyle(2.8 * scale, k % 2 === 0 ? 0x00e5ff : 0xffea00, 0.96 * fade);
-      reaperGraphics.lineBetween(
-        emp.x + Math.cos(a) * (r * 0.88),
-        emp.y + Math.sin(a) * (r * 0.88),
-        emp.x + Math.cos(a) * (r * 1.05),
-        emp.y + Math.sin(a) * (r * 1.05),
-      );
-    }
-
-    const bolts = 10;
-    for (let b = 0; b < bolts; b++) {
-      const baseA = -runeSpin * 0.5 + (b / bolts) * Math.PI * 2;
-      const pts: Array<{ x: number; y: number }> = [{ x: emp.x, y: emp.y }];
-      const segs = 5;
-      for (let sIdx = 1; sIdx <= segs; sIdx++) {
-        const f = sIdx / segs;
-        const jit = sIdx < segs ? (Math.random() - 0.5) * 0.36 : 0;
-        pts.push({
-          x: emp.x + Math.cos(baseA + jit) * (r * f),
-          y: emp.y + Math.sin(baseA + jit) * (r * f),
-        });
-      }
-
-      reaperShadowGraphics.lineStyle(8.5 * scale, 0x080618, 0.88 * fade);
-      reaperShadowGraphics.beginPath();
-      for (let sIdx = 0; sIdx < pts.length; sIdx++) {
-        if (sIdx === 0) reaperShadowGraphics.moveTo(pts[sIdx].x, pts[sIdx].y);
-        else reaperShadowGraphics.lineTo(pts[sIdx].x, pts[sIdx].y);
-      }
-      reaperShadowGraphics.strokePath();
-
-      reaperGraphics.lineStyle(
-        (b % 2 === 0 ? 4.4 : 3.0) * scale,
-        b % 3 === 0 ? 0xffea00 : 0x00e5ff,
-        0.98 * fade,
-      );
-      reaperGraphics.beginPath();
-      for (let sIdx = 0; sIdx < pts.length; sIdx++) {
-        if (sIdx === 0) reaperGraphics.moveTo(pts[sIdx].x, pts[sIdx].y);
-        else reaperGraphics.lineTo(pts[sIdx].x, pts[sIdx].y);
-      }
-      reaperGraphics.strokePath();
-    }
-
-    for (const tgt of emp.arcTargets) {
-      const tdx = tgt.x - emp.x;
-      const tdy = tgt.y - emp.y;
-      const tLen = Math.hypot(tdx, tdy) || 1;
-      const tnx = -tdy / tLen;
-      const tny = tdx / tLen;
-      const arcPts: Array<{ x: number; y: number }> = [{ x: emp.x, y: emp.y }];
-      const aSteps = 7;
-      for (let sIdx = 1; sIdx < aSteps; sIdx++) {
-        const f = sIdx / aSteps;
-        const jit = (Math.random() - 0.5) * (tgt.lethal ? 22 : 14) * scale;
-        arcPts.push({
-          x: emp.x + tdx * f + tnx * jit,
-          y: emp.y + tdy * f + tny * jit,
-        });
-      }
-      arcPts.push({ x: tgt.x, y: tgt.y });
-
-      reaperShadowGraphics.lineStyle((tgt.lethal ? 13 : 8.5) * scale, 0x080618, 0.94 * fade);
-      reaperShadowGraphics.beginPath();
-      for (let sIdx = 0; sIdx < arcPts.length; sIdx++) {
-        if (sIdx === 0) reaperShadowGraphics.moveTo(arcPts[sIdx].x, arcPts[sIdx].y);
-        else reaperShadowGraphics.lineTo(arcPts[sIdx].x, arcPts[sIdx].y);
-      }
-      reaperShadowGraphics.strokePath();
-
-      reaperGraphics.lineStyle(
-        (tgt.lethal ? 6.8 : 4.2) * scale,
-        tgt.lethal ? 0xffea00 : 0x00e5ff,
-        1.0 * fade,
-      );
-      reaperGraphics.beginPath();
-      for (let sIdx = 0; sIdx < arcPts.length; sIdx++) {
-        if (sIdx === 0) reaperGraphics.moveTo(arcPts[sIdx].x, arcPts[sIdx].y);
-        else reaperGraphics.lineTo(arcPts[sIdx].x, arcPts[sIdx].y);
-      }
-      reaperGraphics.strokePath();
-
-      if (tgt.lethal) {
-        reaperGraphics.lineStyle(2.6 * scale, 0xffffff, 1.0 * fade);
-        reaperGraphics.beginPath();
-        for (let sIdx = 0; sIdx < arcPts.length; sIdx++) {
-          if (sIdx === 0) reaperGraphics.moveTo(arcPts[sIdx].x, arcPts[sIdx].y);
-          else reaperGraphics.lineTo(arcPts[sIdx].x, arcPts[sIdx].y);
-        }
-        reaperGraphics.strokePath();
-      }
-    }
-
-    reaperShadowGraphics.fillStyle(0x080618, 0.96 * fade);
-    reaperShadowGraphics.fillCircle(emp.x, emp.y, 18 * scale);
-    reaperGraphics.fillStyle(0x651fff, 0.85 * fade);
-    reaperGraphics.fillCircle(emp.x, emp.y, 15 * scale);
-    reaperGraphics.fillStyle(0x00e5ff, 0.95 * fade);
-    reaperGraphics.fillCircle(emp.x, emp.y, 10 * scale);
-    reaperGraphics.fillStyle(0xffffff, 1.0 * fade);
-    reaperGraphics.fillCircle(emp.x, emp.y, 5 * scale);
+    reaperGraphics.fillStyle(0xffffff, 0.96 * fade);
+    reaperGraphics.fillCircle(cat.x, cat.y, 18 * scale * fade);
   }
 
   // G. Reaper-Class 60-FPS Frame-Animated Dimensional Cleave & Dual-End Rift Explosions (`activeWarpCataclysms`)!

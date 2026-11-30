@@ -146,21 +146,33 @@ export function createSkillEmblemTexture(
     ctx.beginPath();
     ctx.arc(0, 0, 3.2, 0, Math.PI * 2);
     ctx.fill();
-  } else if (skill === 'emp') {
-    ctx.strokeStyle = '#00E5FF';
-    ctx.lineWidth = 2.4;
+  } else if (skill === 'blackhole') {
+    ctx.save();
+    ctx.rotate(-0.38);
+    ctx.scale(1.0, 0.44);
+    ctx.strokeStyle = '#FF9100';
+    ctx.lineWidth = 3.4;
     ctx.beginPath();
-    ctx.arc(0, 0, 12.5, 0, Math.PI * 2);
+    ctx.arc(0, 0, 15.5, 0, Math.PI * 2);
     ctx.stroke();
-    ctx.fillStyle = '#FFEA00';
+    ctx.strokeStyle = '#E040FB';
+    ctx.lineWidth = 1.8;
     ctx.beginPath();
-    ctx.moveTo(2, -13);
-    ctx.lineTo(-7, 1);
-    ctx.lineTo(0, 1);
-    ctx.lineTo(-3, 13);
-    ctx.lineTo(8, -2);
-    ctx.lineTo(1, -2);
-    ctx.closePath();
+    ctx.arc(0, 0, 12.0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.fillStyle = '#05020C';
+    ctx.beginPath();
+    ctx.arc(0, 0, 7.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#80D8FF';
+    ctx.lineWidth = 2.0;
+    ctx.stroke();
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.beginPath();
+    ctx.arc(-4.5, -4.5, 1.8, 0, Math.PI * 2);
     ctx.fill();
   } else if (skill === 'phantom') {
     ctx.fillStyle = 'rgba(255,255,255,0.92)';

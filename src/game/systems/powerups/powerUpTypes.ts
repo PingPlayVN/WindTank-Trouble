@@ -1,6 +1,7 @@
 import type Phaser from 'phaser';
 import type { Tank } from '../../entities/Tank';
 import type {
+  BlackHoleZoneState,
   CryoZoneState,
   EnergyBarrierState,
   GroundSpikeZone,
@@ -39,11 +40,10 @@ export interface WarpBeaconVisualEntry {
   ring: Phaser.GameObjects.Arc;
 }
 
-export interface ActiveEmpCataclysm {
+export interface ActiveBlackHoleCataclysm {
   x: number;
   y: number;
   radius: number;
-  arcTargets: Array<{ x: number; y: number; lethal?: boolean }>;
   age: number;
   duration: number;
 }
@@ -67,9 +67,10 @@ export interface PowerUpFieldRenderContext {
   spikeZones: readonly SpikeZoneVisualEntry[];
   mines: readonly MineVisualEntry[];
   cryoZones: readonly CryoZoneVisualEntry[];
+  blackHoleZones: readonly BlackHoleZoneState[];
   barriers: readonly EnergyBarrierState[];
   warpBeacons: readonly WarpBeaconVisualEntry[];
-  activeEmpCataclysms: ActiveEmpCataclysm[];
+  activeBlackHoleCataclysms: ActiveBlackHoleCataclysm[];
   activeWarpCataclysms: ActiveWarpCataclysm[];
   huntedTargetIndices: ReadonlySet<PlayerIndex>;
   zoneGraphics: Phaser.GameObjects.Graphics;

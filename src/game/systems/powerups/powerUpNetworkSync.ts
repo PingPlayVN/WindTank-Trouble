@@ -3,6 +3,7 @@ import { POWERUP_CONFIG } from '../../config/gameplayConfig';
 import { rebuildArenaWalls } from '../../maps/MazeBuilder';
 import type {
   NetBarrierSnapshot,
+  NetBlackHoleZoneSnapshot,
   NetCrateSnapshot,
   NetCryoZoneSnapshot,
   NetMineSnapshot,
@@ -10,7 +11,7 @@ import type {
   NetWarpBeaconSnapshot,
 } from '../../network/PeerMultiplayerManager';
 import { removeEnergyBarrierFromArena } from '../../skills/items/barrierSkill';
-import type { EnergyBarrierState } from '../../skills/types';
+import type { BlackHoleZoneState, EnergyBarrierState } from '../../skills/types';
 import type { BuiltArenaLayout } from '../../types/gameTypes';
 import type {
   CrateVisualEntry,
@@ -25,6 +26,7 @@ export function serializeNetworkWorldEntities(
   mines: readonly MineVisualEntry[],
   spikeZones: readonly SpikeZoneVisualEntry[],
   cryoZones: readonly CryoZoneVisualEntry[],
+  blackHoleZones: readonly BlackHoleZoneState[],
   barriers: readonly EnergyBarrierState[],
   warpBeacons: readonly WarpBeaconVisualEntry[],
 ): {
@@ -32,6 +34,7 @@ export function serializeNetworkWorldEntities(
   mines: NetMineSnapshot[];
   spikeZones: NetSpikeZoneSnapshot[];
   cryoZones: NetCryoZoneSnapshot[];
+  blackHoleZones: NetBlackHoleZoneSnapshot[];
   barriers: NetBarrierSnapshot[];
   warpBeacons: NetWarpBeaconSnapshot[];
 } {
@@ -72,6 +75,16 @@ export function serializeNetworkWorldEntities(
       age: Math.round(z.state.age * 100) / 100,
       duration: z.state.duration,
     })),
+    blackHoleZones: blackHoleZones.map((z) => ({
+      id: z.id,
+      ownerIndex: z.ownerIndex,
+      x: Math.round(z.x * 10) / 10,
+      y: Math.round(z.y * 10) / 10,
+      pullRadius: Math.round(z.pullRadius * 10) / 10,
+      collapseRadius: Math.round(z.collapseRadius * 10) / 10,
+      age: Math.round(z.age * 100) / 100,
+      duration: z.duration,
+    })),
     barriers: barriers.map((b) => ({
       id: b.id,
       ownerIndex: b.ownerIndex,
@@ -103,6 +116,7 @@ export function reconcileNetworkWorldEntities(params: {
   minesList: MineVisualEntry[];
   spikeZonesList: SpikeZoneVisualEntry[];
   cryoZonesList: CryoZoneVisualEntry[];
+  blackHoleZonesList: BlackHoleZoneState[];
   barriersList: EnergyBarrierState[];
   warpBeaconsList: WarpBeaconVisualEntry[];
   onWallsModified?: () => void;
@@ -110,6 +124,7 @@ export function reconcileNetworkWorldEntities(params: {
   mines: readonly NetMineSnapshot[];
   spikeZones: readonly NetSpikeZoneSnapshot[];
   cryoZones: readonly NetCryoZoneSnapshot[];
+  blackHoleZones: readonly NetBlackHoleZoneSnapshot[];
   barriers: readonly NetBarrierSnapshot[];
   warpBeacons: readonly NetWarpBeaconSnapshot[];
 }): void {
@@ -120,6 +135,7 @@ export function reconcileNetworkWorldEntities(params: {
     minesList,
     spikeZonesList,
     cryoZonesList,
+    blackHoleZonesList,
     barriersList,
     warpBeaconsList,
     onWallsModified,
@@ -127,6 +143,7 @@ export function reconcileNetworkWorldEntities(params: {
     mines,
     spikeZones,
     cryoZones,
+    blackHoleZones,
     barriers,
     warpBeacons,
   } = params;
@@ -278,6 +295,22 @@ export function reconcileNetworkWorldEntities(params: {
         },
         disc,
       });
+    }
+  }
+
+  // 4B. Reconcile Black Hole Singularity Zones
+  const bhIds = new Set(blackHoleZones.map((z) => z.id));
+  for (let i = blackHoleZonesList.length - 1; i >= 0; i--) {
+    if (!bhIds.has(blackHoleZonesList[i].id)) {
+      blackHoleZonesList.splice(i, 1);
+    }
+  }
+  for (const z of blackHoleZones) {
+    const existing = blackHoleZonesList.find((e) => e.id === z.id);
+    if (existing) {
+      existing.age = z.age;
+    } else {
+      blackHoleZonesList.push({ ...z });
     }
   }
 

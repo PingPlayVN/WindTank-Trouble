@@ -27,9 +27,9 @@ export const HOMING_SKILL_DESCRIPTOR: SkillDescriptor = {
   ammoLabel: '1 TÊN LỬA',
   accentColor: 0xe53935,
   accentHex: '#E53935',
-  summary: 'Tên lửa nảy tường 2.5s đầu rồi bật radar tìm đường ngắn nhất qua mê cung.',
+  summary: 'Tên lửa nảy tường 1.5s đầu rồi bật radar tìm đường ngắn nhất qua mê cung.',
   traits: [
-    '2.5s đầu bay đằm & nảy tường vượt góc khuất • Sau 2.5s bật động cơ dò tìm',
+    '1.5s đầu bay đằm & nảy tường vượt góc khuất • Sau 1.5s bật động cơ dò tìm',
     'Tự luồn lách theo đường ngắn nhất mê cung tới xe gần nhất (KỂ CẢ NGƯỜI BẮN!)',
     'Tự động đổi mục tiêu ngay lập tức nếu có xe khác tiến lại gần hơn',
   ],
@@ -37,8 +37,8 @@ export const HOMING_SKILL_DESCRIPTOR: SkillDescriptor = {
 
 /**
  * Steers a Homing Missile:
- * - 0..2.5s (`POWERUP_CONFIG.homingBallisticSec`): pure physical bouncing shell (`seeking: false`).
- * - >= 2.5s: switches to `'slide'` wall behavior, runs exact BFS shortest-path search on `arena.grid`
+ * - 0..1.5s (`POWERUP_CONFIG.homingBallisticSec`): pure physical bouncing shell (`seeking: false`).
+ * - >= 1.5s: switches to `'slide'` wall behavior, runs exact BFS shortest-path search on `arena.grid`
  *   to ALL living tanks (including the shooter!), dynamically locks onto whichever tank has the
  *   shortest true maze path distance, and steers along string-pulled corridor waypoints.
  */

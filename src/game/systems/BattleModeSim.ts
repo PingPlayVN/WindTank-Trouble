@@ -19,8 +19,7 @@ export type DamageSourceKind =
   | 'mine'
   | 'ground_spike'
   | 'tnt_barrel'
-  | 'emp_blast'
-  | 'emp_zap'
+  | 'blackhole_collapse'
   | 'warp_blast';
 
 export const BATTLE_MODE_DAMAGE_TABLE: Record<DamageSourceKind, number> = {
@@ -37,9 +36,8 @@ export const BATTLE_MODE_DAMAGE_TABLE: Record<DamageSourceKind, number> = {
   laser: 80,
   reaper: 34,
   tnt_barrel: 48,
-  emp_orb: 24,
-  emp_blast: 18,
-  emp_zap: 52,
+  blackhole_orb: 24,
+  blackhole_collapse: 68,
   cryo_orb: 35,
   warp_blast: 68,
 };
@@ -72,6 +70,19 @@ export function resolveEffectiveBattleModeRules(
 
 export function computeWeaponDamage(source: DamageSourceKind): number {
   return BATTLE_MODE_DAMAGE_TABLE[source] ?? 25;
+}
+
+/**
+ * In 1-life modes (`!hasArmorHp`, e.g. Classic & Night Ops without Armor), pure crowd-control
+ * skill payloads (`cryo_orb`, `blackhole_orb`, `blackhole_collapse`) deal 0 direct lethal damage:
+ * Black Hole pulls tanks, curves/hijacks projectiles for the kill, and shatters mines/barriers on collapse.
+ */
+export function isDirectHitLethalInClassicMode(source: DamageSourceKind): boolean {
+  return (
+    source !== 'cryo_orb' &&
+    source !== 'blackhole_orb' &&
+    source !== 'blackhole_collapse'
+  );
 }
 
 export interface TntBarrelState {

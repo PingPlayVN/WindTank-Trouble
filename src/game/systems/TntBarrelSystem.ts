@@ -36,6 +36,7 @@ export class TntBarrelSystem {
   private readonly onWallsModified: () => void;
   private readonly entries: BarrelVisualEntry[] = [];
   private animClock = 0;
+  private netWallCarvedSink?: (hitX: number, hitY: number) => void;
 
   constructor(
     scene: Phaser.Scene,
@@ -47,6 +48,10 @@ export class TntBarrelSystem {
     this.arena = arena;
     this.effectsSystem = effectsSystem;
     this.onWallsModified = onWallsModified;
+  }
+
+  setNetWallCarvedSink(sink?: (hitX: number, hitY: number) => void): void {
+    this.netWallCarvedSink = sink;
   }
 
   spawnInitialBarrels(tanks: readonly Tank[], roundSeed: number): void {
@@ -207,6 +212,7 @@ export class TntBarrelSystem {
       if (res.carved) {
         carvedAnyWall = true;
         this.effectsSystem.emitWallDrilled(res.breakX, res.breakY);
+        this.netWallCarvedSink?.(pt.x, pt.y);
       }
     }
     if (carvedAnyWall) {

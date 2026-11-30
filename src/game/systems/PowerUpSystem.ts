@@ -4,6 +4,7 @@ import type { Tank } from '../entities/Tank';
 import { audioManager } from '../managers/AudioManager';
 import type {
   NetBarrierSnapshot,
+  NetBlackHoleZoneSnapshot,
   NetCrateSnapshot,
   NetCryoZoneSnapshot,
   NetGameEvent,
@@ -13,8 +14,9 @@ import type {
 } from '../network/PeerMultiplayerManager';
 import {
   ALL_SKILL_IDS,
+  applyBlackHolePullToTanks,
   canPickupCrate,
-  computeEmpBlastImpact,
+  computeBlackHoleCollapseImpact,
   computeLaserBeam,
   computeReaperBlades,
   computeWarpBlastVictims,
@@ -31,12 +33,13 @@ import {
   incinerateProjectilesWithFlames,
   pickMysteryCrateCell,
   removeEnergyBarrierFromArena,
-  repelProjectilesWithEmpPulse,
   rollWeightedSkill,
   SKILL_FIRE_HANDLERS,
   steerHomingMissile,
   stepFlameThermodynamics,
+  swirlProjectilesInBlackHoles,
   tryApplyCratePickup,
+  type BlackHoleZoneState,
   type CryoZoneState,
   type EnergyBarrierState,
   type GroundSpikeZone,
@@ -54,6 +57,7 @@ import type {
   TankKinematics,
   WallRect,
 } from '../types/gameTypes';
+import { resolveAllTankCollisions } from './CollisionSystem';
 import type { EffectsSystem } from './EffectsSystem';
 import { SeededRng } from './MazeSystem';
 import type { ProjectileSystem } from './ProjectileSystem';
@@ -63,7 +67,7 @@ import {
   serializeNetworkWorldEntities,
 } from './powerups/powerUpNetworkSync';
 import type {
-  ActiveEmpCataclysm,
+  ActiveBlackHoleCataclysm,
   ActiveWarpCataclysm,
   CrateVisualEntry,
   CryoZoneVisualEntry,
@@ -96,11 +100,11 @@ export class PowerUpSystem {
   private readonly spikeZones: SpikeZoneVisualEntry[] = [];
   private readonly mines: MineVisualEntry[] = [];
   private readonly cryoZones: CryoZoneVisualEntry[] = [];
+  private readonly blackHoleZones: BlackHoleZoneState[] = [];
   private readonly barriers: EnergyBarrierState[] = [];
   private readonly warpBeacons: WarpBeaconVisualEntry[] = [];
-  private readonly pendingEmpBlasts: Array<{ x: number; y: number; ownerIndex: PlayerIndex }> = [];
   private readonly pendingWarpBlasts: Array<{ x: number; y: number; ownerIndex: PlayerIndex }> = [];
-  private readonly activeEmpCataclysms: ActiveEmpCataclysm[] = [];
+  private readonly activeBlackHoleCataclysms: ActiveBlackHoleCataclysm[] = [];
   private readonly activeWarpCataclysms: ActiveWarpCataclysm[] = [];
   private readonly zoneGraphics: Phaser.GameObjects.Graphics;
   private readonly barrierGraphics: Phaser.GameObjects.Graphics;
@@ -200,6 +204,10 @@ export class PowerUpSystem {
     return this.cryoZones.map((z) => z.state);
   }
 
+  getBlackHoleZoneStates(): ReadonlyArray<BlackHoleZoneState> {
+    return this.blackHoleZones;
+  }
+
   getBarrierStates(): ReadonlyArray<EnergyBarrierState> {
     return this.barriers;
   }
@@ -208,12 +216,29 @@ export class PowerUpSystem {
     return this.warpBeacons.map((b) => b.state);
   }
 
-  hasActiveEmpOrb(playerIndex: PlayerIndex): boolean {
-    return this.projectileSystem.hasActiveVariantForPlayer(playerIndex, 'emp_orb');
+  hasActiveBlackHoleOrb(playerIndex: PlayerIndex): boolean {
+    return this.projectileSystem.hasActiveVariantForPlayer(playerIndex, 'blackhole_orb');
+  }
+
+  detonateActiveBlackHoleOrb(playerIndex: PlayerIndex, tanks: readonly Tank[] = []): boolean {
+    const proj = this.projectileSystem
+      .getPool()
+      .find(
+        (p) =>
+          p.kinematics.active &&
+          p.kinematics.ownerIndex === playerIndex &&
+          p.kinematics.variant === 'blackhole_orb',
+      );
+    if (!proj) return false;
+    const bx = proj.kinematics.x;
+    const by = proj.kinematics.y;
+    proj.deactivate();
+    this.spawnBlackHoleZone(bx, by, playerIndex, tanks);
+    return true;
   }
 
   getGroundHazardCount(): number {
-    return this.spikeZones.length + this.mines.length + this.cryoZones.length;
+    return this.spikeZones.length + this.mines.length + this.cryoZones.length + this.blackHoleZones.length;
   }
 
   getMineCount(): number {
@@ -229,6 +254,7 @@ export class PowerUpSystem {
     mines: NetMineSnapshot[];
     spikeZones: NetSpikeZoneSnapshot[];
     cryoZones: NetCryoZoneSnapshot[];
+    blackHoleZones: NetBlackHoleZoneSnapshot[];
     barriers: NetBarrierSnapshot[];
     warpBeacons: NetWarpBeaconSnapshot[];
   } {
@@ -237,6 +263,7 @@ export class PowerUpSystem {
       this.mines,
       this.spikeZones,
       this.cryoZones,
+      this.blackHoleZones,
       this.barriers,
       this.warpBeacons,
     );
@@ -249,6 +276,7 @@ export class PowerUpSystem {
     cryoZones: readonly NetCryoZoneSnapshot[] = [],
     barriers: readonly NetBarrierSnapshot[] = [],
     warpBeacons: readonly NetWarpBeaconSnapshot[] = [],
+    blackHoleZones: readonly NetBlackHoleZoneSnapshot[] = [],
   ): void {
     reconcileNetworkWorldEntities({
       scene: this.scene,
@@ -257,6 +285,7 @@ export class PowerUpSystem {
       minesList: this.mines,
       spikeZonesList: this.spikeZones,
       cryoZonesList: this.cryoZones,
+      blackHoleZonesList: this.blackHoleZones,
       barriersList: this.barriers,
       warpBeaconsList: this.warpBeacons,
       onWallsModified: this.onWallsModified,
@@ -264,6 +293,7 @@ export class PowerUpSystem {
       mines,
       spikeZones,
       cryoZones,
+      blackHoleZones,
       barriers,
       warpBeacons,
     });
@@ -362,6 +392,13 @@ export class PowerUpSystem {
     const skill = tank.getEquippedSkill();
     const scale = this.arena.scaleRatio;
 
+    if (this.hasActiveBlackHoleOrb(tank.index)) {
+      if (consumeBufferedPress() && this.detonateActiveBlackHoleOrb(tank.index, allTanks)) {
+        return { fired: true, hudDirty: true };
+      }
+      return { fired: false, hudDirty: false };
+    }
+
     if (!skill) {
       if (this.projectileSystem.getRemainingAmmo(tank.index) <= 0) {
         return { fired: false, hudDirty: false };
@@ -408,9 +445,8 @@ export class PowerUpSystem {
         this.barriers.push(barrier);
         this.onWallsModified?.();
       },
-      queueEmpBlast: (x, y, ownerIndex) => {
-        this.pendingEmpBlasts.push({ x, y, ownerIndex });
-      },
+      detonateActiveBlackHoleOrb: (ownerIndex) =>
+        this.detonateActiveBlackHoleOrb(ownerIndex, allTanks),
       executeWarpAction: (caster) => this.executeWarpAction(caster),
     });
   }
@@ -537,24 +573,18 @@ export class PowerUpSystem {
   ): void {
     if (variant === 'cryo_orb') {
       this.spawnCryoZone(x, y, ownerIndex, tanks, true);
-    } else if (variant === 'emp_orb') {
-      this.pendingEmpBlasts.push({ x, y, ownerIndex });
+    } else if (variant === 'blackhole_orb') {
+      this.spawnBlackHoleZone(x, y, ownerIndex, tanks);
     }
   }
 
-  triggerEmpCataclysmVisual(
-    x: number,
-    y: number,
-    radius: number,
-    arcTargets: Array<{ x: number; y: number; lethal?: boolean }> = [],
-  ): void {
-    this.activeEmpCataclysms.push({
+  triggerBlackHoleCataclysmVisual(x: number, y: number, radius: number): void {
+    this.activeBlackHoleCataclysms.push({
       x,
       y,
       radius,
-      arcTargets,
       age: 0,
-      duration: 0.78,
+      duration: 0.85,
     });
   }
 
@@ -633,69 +663,63 @@ export class PowerUpSystem {
     });
   }
 
-  private executeEmpBlast(
+  private spawnBlackHoleZone(
     cx: number,
     cy: number,
     ownerIndex: PlayerIndex,
-    tanks: readonly Tank[],
-    onSkillHitTank: (victim: Tank, source: 'emp_blast' | 'emp_zap') => void,
-  ): boolean {
-    let hudDirty = false;
-    const scale = this.arena.scaleRatio;
-    const blastR = this.arena.cellSize * POWERUP_CONFIG.empBlastCellsRadius;
-    const zapR = this.arena.cellSize * POWERUP_CONFIG.empZapCellsRadius;
-    const tankKinematics = tanks.map((t) => t.kinematics);
-
-    const hijackedBullets = repelProjectilesWithEmpPulse(
-      cx,
-      cy,
-      blastR,
-      ownerIndex,
-      this.projectileSystem.getKinematicsList(),
-      tankKinematics,
-      this.arena.walls,
-      scale,
-    );
-    for (const hb of hijackedBullets) {
-      this.effectsSystem.emitShieldDeflect(hb.x, hb.y);
-    }
-
-    const impact = computeEmpBlastImpact(
-      cx,
-      cy,
-      blastR,
-      ownerIndex,
-      tankKinematics,
-      this.mines.map((m) => m.state),
-      this.barriers,
-      zapR,
-      this.arena.walls,
-    );
-    const zappedSet = new Set<PlayerIndex>(impact.zappedEnemyIndices);
-
-    const arcTargets: Array<{ x: number; y: number; lethal?: boolean }> = hijackedBullets.map(
-      (b) => ({ x: b.x, y: b.y, lethal: false }),
-    );
-    for (const vIdx of impact.hitEnemyIndices) {
-      const vt = tanks.find((t) => t.index === vIdx);
-      if (vt && vt.kinematics.alive) {
-        arcTargets.push({
-          x: vt.kinematics.x,
-          y: vt.kinematics.y,
-          lethal: zappedSet.has(vIdx) && !vt.isShielded(),
-        });
-      }
-    }
-
-    audioManager.playEmpBlast();
-    this.effectsSystem.emitEmpBlast(cx, cy, blastR);
-    this.triggerEmpCataclysmVisual(cx, cy, blastR, arcTargets);
+    _tanks: readonly Tank[] = [],
+  ): void {
+    const pullRadius = this.arena.cellSize * POWERUP_CONFIG.blackHolePullCellsRadius;
+    const collapseRadius = this.arena.cellSize * POWERUP_CONFIG.blackHoleCollapseCellsRadius;
+    audioManager.playBlackHoleOpen();
+    this.effectsSystem.emitBlackHoleSpawn(cx, cy, pullRadius);
     this.netEventSink?.({
       kind: 'hazard_fx',
-      sub: 'emp_blast',
+      sub: 'blackhole_open',
       x: cx,
       y: cy,
-      radius: blastR,
+      radius: pullRadius,
+    });
+    this.blackHoleZones.push({
+      id: this.nextEntityId++,
+      ownerIndex,
+      x: cx,
+      y: cy,
+      pullRadius,
+      collapseRadius,
+      age: 0,
+      duration: POWERUP_CONFIG.blackHoleDurationSec,
+    });
+  }
+
+  private collapseBlackHoleZone(
+    bh: BlackHoleZoneState,
+    tanks: readonly Tank[],
+    onHazardHitTank: (
+      victim: Tank,
+      source: 'ground_spike' | 'mine' | 'blackhole_orb' | 'blackhole_collapse' | 'warp_blast',
+    ) => void,
+  ): boolean {
+    let hudDirty = false;
+    const impact = computeBlackHoleCollapseImpact(
+      bh.x,
+      bh.y,
+      bh.collapseRadius,
+      tanks.map((t) => t.kinematics),
+      this.mines.map((m) => m.state),
+      this.barriers,
+      this.arena.walls,
+    );
+
+    audioManager.playBlackHoleCollapse();
+    this.effectsSystem.emitBlackHoleCollapse(bh.x, bh.y, bh.collapseRadius);
+    this.triggerBlackHoleCataclysmVisual(bh.x, bh.y, bh.collapseRadius);
+    this.netEventSink?.({
+      kind: 'hazard_fx',
+      sub: 'blackhole_collapse',
+      x: bh.x,
+      y: bh.y,
+      radius: bh.collapseRadius,
     });
 
     if (impact.clearedMineIds.length > 0) {
@@ -728,20 +752,42 @@ export class PowerUpSystem {
       if (modified) this.onWallsModified?.();
     }
 
-    for (const vIdx of impact.hitEnemyIndices) {
+    const scale = this.arena.scaleRatio;
+    let pushedAnyTank = false;
+    for (const vIdx of impact.victimIndices) {
       const victim = tanks.find((t) => t.index === vIdx);
       if (!victim || !victim.kinematics.alive) continue;
-      const wasShielded = victim.isShielded();
-      const jamRes = victim.applyEmpJam(POWERUP_CONFIG.empJamDurationSec);
-      if (jamRes.brokeShield || jamRes.interruptedChannel) {
-        this.effectsSystem.emitSuitRevert(victim.kinematics.x, victim.kinematics.y);
+      if (victim.isShielded()) {
+        audioManager.playShieldDeflect();
+        this.effectsSystem.emitShieldDeflect(victim.kinematics.x, victim.kinematics.y);
+        continue;
       }
-      if (!wasShielded && zappedSet.has(vIdx)) {
-        onSkillHitTank(victim, 'emp_zap');
+
+      if (!victim.isPhantom()) {
+        const dx = victim.kinematics.x - bh.x;
+        const dy = victim.kinematics.y - bh.y;
+        const d = Math.hypot(dx, dy);
+        const ux = d > 0.5 ? dx / d : Math.cos(victim.kinematics.angle + Math.PI);
+        const uy = d > 0.5 ? dy / d : Math.sin(victim.kinematics.angle + Math.PI);
+        const resist = victim.getSkinStats().ccDurationScale;
+        victim.kinematics.vx += ux * 220 * scale * resist;
+        victim.kinematics.vy += uy * 220 * scale * resist;
+        victim.kinematics.x += ux * 8 * scale * resist;
+        victim.kinematics.y += uy * 8 * scale * resist;
+        pushedAnyTank = true;
+      }
+
+      if (victim.hasArmorHpEnabled()) {
+        onHazardHitTank(victim, 'blackhole_collapse');
+        hudDirty = true;
       } else {
-        onSkillHitTank(victim, 'emp_blast');
+        this.effectsSystem.emitShieldDeflect(victim.kinematics.x, victim.kinematics.y);
       }
-      hudDirty = true;
+    }
+
+    if (pushedAnyTank) {
+      const nonPhantom = tanks.filter((t) => !t.isPhantom()).map((t) => t.kinematics);
+      resolveAllTankCollisions(nonPhantom, this.arena.walls);
     }
 
     return hudDirty;
@@ -753,7 +799,7 @@ export class PowerUpSystem {
     phase: RoundPhase,
     onSkillHitTank: (
       victim: Tank,
-      source: 'laser' | 'reaper' | 'emp_blast' | 'emp_zap' | 'warp_blast',
+      source: 'laser' | 'reaper' | 'blackhole_orb' | 'blackhole_collapse' | 'warp_blast',
     ) => void,
     onLaserBeamFired?: (points: Array<{ x: number; y: number }>) => void,
   ): { hudDirty: boolean } {
@@ -992,8 +1038,8 @@ export class PowerUpSystem {
       if (k.variant === 'drill' && emitTrail) {
         this.effectsSystem.emitDrillTrail(k.x, k.y, Math.atan2(k.vy, k.vx));
       }
-      if (k.variant === 'emp_orb' && emitTrail) {
-        this.effectsSystem.emitEmpOrbFlightTick(k.x, k.y);
+      if (k.variant === 'blackhole_orb' && emitTrail) {
+        this.effectsSystem.emitBlackHoleOrbFlightTick(k.x, k.y);
       }
       if (k.variant === 'cryo_orb' && emitTrail) {
         this.effectsSystem.emitCryoOrbFlightTick(k.x, k.y);
@@ -1042,9 +1088,6 @@ export class PowerUpSystem {
           t.palette.id,
         );
       }
-      if (emitStatusTick && t.isEmpJammed()) {
-        this.effectsSystem.emitEmpJammedTick(t.kinematics.x, t.kinematics.y);
-      }
       if (emitStatusTick && t.isOnIceFloor() && !t.isFrozen() && speed > 22 * scale) {
         this.effectsSystem.emitIceDriftSpray(
           t.kinematics.x,
@@ -1054,10 +1097,33 @@ export class PowerUpSystem {
       }
     }
 
-    while (this.pendingEmpBlasts.length > 0) {
-      const ev = this.pendingEmpBlasts.shift()!;
-      if (this.executeEmpBlast(ev.x, ev.y, ev.ownerIndex, tanks, onSkillHitTank)) {
-        hudDirty = true;
+    if (this.blackHoleZones.length > 0) {
+      const hijacked = swirlProjectilesInBlackHoles(
+        this.blackHoleZones,
+        this.projectileSystem.getKinematicsList(),
+        subDt,
+        scale,
+      );
+      for (const hb of hijacked) {
+        this.effectsSystem.emitShieldDeflect(hb.x, hb.y);
+      }
+
+      const phantomIndices = new Set<PlayerIndex>(
+        tanks.filter((t) => t.isPhantom()).map((t) => t.index),
+      );
+      const pulled = applyBlackHolePullToTanks(
+        this.blackHoleZones,
+        tankKinematics,
+        shieldedIndices,
+        phantomIndices,
+        this.arena.walls,
+        subDt,
+        scale,
+        (idx) => tanks.find((t) => t.index === idx)?.getSkinStats().ccDurationScale ?? 1,
+      );
+      if (pulled.length > 0) {
+        const nonPhantomKinematics = tankKinematics.filter((tk) => !phantomIndices.has(tk.index));
+        resolveAllTankCollisions(nonPhantomKinematics, this.arena.walls);
       }
     }
 
@@ -1111,7 +1177,7 @@ export class PowerUpSystem {
     hits: readonly ProjectileHitEvent[],
     onHazardHitTank: (
       victim: Tank,
-      source: 'ground_spike' | 'mine' | 'emp_blast' | 'emp_zap' | 'warp_blast',
+      source: 'ground_spike' | 'mine' | 'blackhole_orb' | 'blackhole_collapse' | 'warp_blast',
     ) => void,
   ): boolean {
     let hudDirty = false;
@@ -1126,10 +1192,8 @@ export class PowerUpSystem {
       const v = proj.kinematics.variant;
       if (v === 'spike_ball') {
         this.detonateSpikeBall(hit.x, hit.y, hit.ownerIndex);
-      } else if (v === 'emp_orb') {
-        if (this.executeEmpBlast(hit.x, hit.y, hit.ownerIndex, tanks, onHazardHitTank)) {
-          hudDirty = true;
-        }
+      } else if (v === 'blackhole_orb') {
+        this.spawnBlackHoleZone(hit.x, hit.y, hit.ownerIndex, tanks);
       } else if (v === 'cryo_orb') {
         const victim = tanks.find((t) => t.index === hit.victimIndex);
         if (victim && !victim.isShielded()) {
@@ -1243,6 +1307,17 @@ export class PowerUpSystem {
     );
     for (const t of tanks) {
       t.setOnIceFloor(slidingIndices.has(t.index) && !t.isShielded());
+    }
+
+    for (let i = this.blackHoleZones.length - 1; i >= 0; i--) {
+      const bh = this.blackHoleZones[i];
+      bh.age += subDt;
+      if (bh.age >= bh.duration) {
+        this.blackHoleZones.splice(i, 1);
+        if (this.collapseBlackHoleZone(bh, tanks, onHazardHitTank)) {
+          hudDirty = true;
+        }
+      }
     }
 
     if (this.barriers.length > 0) {
@@ -1369,9 +1444,10 @@ export class PowerUpSystem {
       spikeZones: this.spikeZones,
       mines: this.mines,
       cryoZones: this.cryoZones,
+      blackHoleZones: this.blackHoleZones,
       barriers: this.barriers,
       warpBeacons: this.warpBeacons,
-      activeEmpCataclysms: this.activeEmpCataclysms,
+      activeBlackHoleCataclysms: this.activeBlackHoleCataclysms,
       activeWarpCataclysms: this.activeWarpCataclysms,
       huntedTargetIndices: this.huntedTargetIndices,
       zoneGraphics: this.zoneGraphics,
@@ -1406,6 +1482,7 @@ export class PowerUpSystem {
       cz.disc.destroy();
     }
     this.cryoZones.length = 0;
+    this.blackHoleZones.length = 0;
 
     for (const wb of this.warpBeacons) {
       wb.sprite.destroy();
@@ -1413,9 +1490,8 @@ export class PowerUpSystem {
     }
     this.warpBeacons.length = 0;
     this.barriers.length = 0;
-    this.pendingEmpBlasts.length = 0;
     this.pendingWarpBlasts.length = 0;
-    this.activeEmpCataclysms.length = 0;
+    this.activeBlackHoleCataclysms.length = 0;
     this.activeWarpCataclysms.length = 0;
 
     this.zoneGraphics.destroy();

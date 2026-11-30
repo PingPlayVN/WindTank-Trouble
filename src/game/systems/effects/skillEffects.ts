@@ -417,179 +417,197 @@ export function emitMissileTrailEffect(
   }
 }
 
-export function emitEmpMuzzleEffect(
+export function emitBlackHoleMuzzleEffect(
   ctx: EffectsRenderContext,
   worldX: number,
   worldY: number,
   angleRad: number,
 ): void {
   const s = ctx.scaleRatio;
-  ctx.sparkEmitter.setParticleTint([0x00e5ff, 0x651fff, 0xffea00, 0xffffff]);
-  ctx.sparkEmitter.emitParticleAt(worldX, worldY, 14);
-  const arc = ctx.scene.add
+  ctx.sparkEmitter.setParticleTint([0xe040fb, 0x7c4dff, 0xff9100, 0xffffff]);
+  ctx.sparkEmitter.emitParticleAt(worldX, worldY, 16);
+  const ring = ctx.scene.add
     .circle(
       worldX + Math.cos(angleRad) * 4 * s,
       worldY + Math.sin(angleRad) * 4 * s,
       11 * s,
-      0x00e5ff,
-      0.92,
+      0x060212,
+      0.88,
     )
-    .setStrokeStyle(2.5 * s, 0x651fff, 0.95)
-    .setBlendMode(Phaser.BlendModes.ADD)
+    .setStrokeStyle(2.8 * s, 0xe040fb, 0.96)
     .setDepth(23);
   ctx.scene.tweens.add({
-    targets: arc,
-    scale: 2.1,
+    targets: ring,
+    scale: 2.25,
     alpha: 0,
-    duration: 140,
+    duration: 165,
     ease: 'Quad.easeOut',
-    onComplete: () => arc.destroy(),
+    onComplete: () => ring.destroy(),
   });
-  ctx.addTrauma(0.18);
+  ctx.addTrauma(0.22);
 }
 
-export function emitEmpOrbFlightTickEffect(
+export function emitBlackHoleOrbFlightTickEffect(
   ctx: EffectsRenderContext,
   worldX: number,
   worldY: number,
 ): void {
-  const ox = (Math.random() - 0.5) * 8 * ctx.scaleRatio;
-  const oy = (Math.random() - 0.5) * 8 * ctx.scaleRatio;
-  ctx.sparkEmitter.setParticleTint([0x00e5ff, 0x7c4dff, 0xffffff]);
+  const ox = (Math.random() - 0.5) * 10 * ctx.scaleRatio;
+  const oy = (Math.random() - 0.5) * 10 * ctx.scaleRatio;
+  ctx.sparkEmitter.setParticleTint([0xe040fb, 0xff9100, 0x80d8ff, 0xffffff]);
   ctx.sparkEmitter.emitParticleAt(worldX + ox, worldY + oy, 2);
 }
 
-export function emitEmpJammedTickEffect(
+export function emitBlackHoleSpawnEffect(
   ctx: EffectsRenderContext,
   worldX: number,
   worldY: number,
-): void {
-  const ox = (Math.random() - 0.5) * 16 * ctx.scaleRatio;
-  const oy = (Math.random() - 0.5) * 16 * ctx.scaleRatio;
-  ctx.sparkEmitter.setParticleTint([0x00e5ff, 0xffea00, 0x7c4dff, 0xffffff]);
-  ctx.sparkEmitter.emitParticleAt(worldX + ox, worldY + oy, 3);
-  if (Math.random() < 0.35) {
-    ctx.smokeEmitter.emitParticleAt(worldX + ox * 0.5, worldY + oy * 0.5, 1);
-  }
-}
-
-export function emitEmpBlastEffect(
-  ctx: EffectsRenderContext,
-  worldX: number,
-  worldY: number,
-  blastRadius: number,
+  pullRadius: number,
 ): void {
   const s = ctx.scaleRatio;
-  ctx.sparkEmitter.setParticleTint([0x00e5ff, 0x651fff, 0xffea00, 0xffffff]);
-  ctx.sparkEmitter.emitParticleAt(worldX, worldY, 34);
-  ctx.starEmitter.setParticleTint([0x00e5ff, 0xb388ff, 0xffffff]);
-  ctx.starEmitter.emitParticleAt(worldX, worldY, 20);
-  ctx.shardEmitter.setParticleTint([0x651fff, 0x00e5ff, 0xffffff]);
-  ctx.shardEmitter.emitParticleAt(worldX, worldY, 12);
+  ctx.sparkEmitter.setParticleTint([0x7c4dff, 0xe040fb, 0xff9100, 0xffffff]);
+  ctx.sparkEmitter.emitParticleAt(worldX, worldY, 28);
+  ctx.starEmitter.setParticleTint([0xe040fb, 0x80d8ff, 0xffffff]);
+  ctx.starEmitter.emitParticleAt(worldX, worldY, 16);
 
-  const coreFlash = ctx.scene.add
-    .circle(worldX, worldY, blastRadius * 0.36, 0xffffff, 0.95)
-    .setBlendMode(Phaser.BlendModes.ADD)
-    .setDepth(25);
-  const plasmaDome = ctx.scene.add
-    .circle(worldX, worldY, blastRadius * 0.48, 0x651fff, 0.42)
+  const horizonFlash = ctx.scene.add
+    .circle(worldX, worldY, 22 * s, 0x05020e, 0.95)
+    .setStrokeStyle(4 * s, 0xe040fb, 0.98)
+    .setDepth(24);
+  const pullPulse = ctx.scene.add
+    .circle(worldX, worldY, pullRadius * 0.22)
+    .setStrokeStyle(3.2 * s, 0x7c4dff, 0.92)
     .setBlendMode(Phaser.BlendModes.ADD)
     .setDepth(24);
-  const outerWave = ctx.scene.add
-    .circle(worldX, worldY, blastRadius * 0.18)
-    .setStrokeStyle(5.2 * s, 0x651fff, 0.96)
-    .setDepth(24);
-  const innerWave = ctx.scene.add
-    .circle(worldX, worldY, blastRadius * 0.12)
-    .setStrokeStyle(3.4 * s, 0x00e5ff, 0.98)
-    .setBlendMode(Phaser.BlendModes.ADD)
-    .setDepth(25);
-
-  const boltWeb = ctx.scene.add
-    .graphics()
-    .setPosition(worldX, worldY)
-    .setScale(0.35)
-    .setDepth(25)
-    .setBlendMode(Phaser.BlendModes.ADD);
-  const branches = 12;
-  for (let b = 0; b < branches; b++) {
-    const baseAng = (b / branches) * Math.PI * 2 + (Math.random() - 0.5) * 0.2;
-    const isCyan = b % 2 === 0;
-    boltWeb.lineStyle((isCyan ? 2.8 : 2.1) * s, isCyan ? 0x00e5ff : 0xb388ff, 0.96);
-    boltWeb.beginPath();
-    boltWeb.moveTo(0, 0);
-    const segs = 5;
-    let prevX = 0;
-    let prevY = 0;
-    for (let k = 1; k <= segs; k++) {
-      const frac = k / segs;
-      const r = blastRadius * frac * (0.9 + Math.random() * 0.14);
-      const jitter = k < segs ? (Math.random() - 0.5) * 0.34 : 0;
-      const px = Math.cos(baseAng + jitter) * r;
-      const py = Math.sin(baseAng + jitter) * r;
-      boltWeb.lineTo(px, py);
-      if (k === 3 && b % 3 === 0) {
-        const forkAng = baseAng + (b % 2 === 0 ? 0.42 : -0.42);
-        const fx = prevX + Math.cos(forkAng) * (blastRadius * 0.34);
-        const fy = prevY + Math.sin(forkAng) * (blastRadius * 0.34);
-        boltWeb.moveTo(px, py);
-        boltWeb.lineTo(fx, fy);
-        boltWeb.moveTo(px, py);
-      }
-      prevX = px;
-      prevY = py;
-    }
-    boltWeb.strokePath();
-  }
-  boltWeb.lineStyle(2.2 * s, 0xffea00, 0.72);
-  boltWeb.beginPath();
-  for (let h = 0; h < 6; h++) {
-    const ha = (h / 6) * Math.PI * 2;
-    const hx = Math.cos(ha) * (blastRadius * 0.86);
-    const hy = Math.sin(ha) * (blastRadius * 0.86);
-    if (h === 0) boltWeb.moveTo(hx, hy);
-    else boltWeb.lineTo(hx, hy);
-  }
-  boltWeb.closePath();
-  boltWeb.strokePath();
 
   ctx.scene.tweens.add({
-    targets: coreFlash,
-    scale: 2.3,
+    targets: horizonFlash,
+    scale: 1.85,
     alpha: 0,
-    duration: 180,
+    duration: 260,
+    ease: 'Cubic.easeOut',
+    onComplete: () => horizonFlash.destroy(),
+  });
+  ctx.scene.tweens.add({
+    targets: pullPulse,
+    radius: pullRadius,
+    alpha: 0,
+    duration: 360,
+    ease: 'Cubic.easeOut',
+    onComplete: () => pullPulse.destroy(),
+  });
+  ctx.addTrauma(0.45);
+}
+
+export function emitBlackHoleCollapseEffect(
+  ctx: EffectsRenderContext,
+  worldX: number,
+  worldY: number,
+  collapseRadius: number,
+): void {
+  const s = ctx.scaleRatio;
+  ctx.scorchStamp.setRotation(Math.random() * Math.PI * 2);
+  ctx.floorDecalRT.draw(
+    ctx.scorchStamp,
+    worldX - ctx.arenaOriginX,
+    worldY - ctx.arenaOriginY,
+  );
+
+  ctx.sparkEmitter.setParticleTint([0xe040fb, 0xff9100, 0x00e5ff, 0xffffff]);
+  ctx.sparkEmitter.emitParticleAt(worldX, worldY, 52);
+  ctx.starEmitter.setParticleTint([0xffffff, 0xea80fc, 0xffab00, 0x80d8ff]);
+  ctx.starEmitter.emitParticleAt(worldX, worldY, 34);
+  ctx.shardEmitter.setParticleTint([0x140829, 0x7c4dff, 0xe040fb, 0xff9100]);
+  ctx.shardEmitter.emitParticleAt(worldX, worldY, 22);
+  ctx.smokeEmitter.emitParticleAt(worldX, worldY, 16);
+
+  // Stage 1: Quick gravitational snap implosion ring
+  const snapRing = ctx.scene.add
+    .circle(worldX, worldY, collapseRadius * 0.95)
+    .setStrokeStyle(4.2 * s, 0x80d8ff, 0.94)
+    .setBlendMode(Phaser.BlendModes.ADD)
+    .setDepth(25);
+
+  // Stage 2: Blinding Supernova Core + Accretion Fireball + Twin Expanding Shockwaves
+  const coreFlash = ctx.scene.add
+    .circle(worldX, worldY, collapseRadius * 0.42, 0xffffff, 0.98)
+    .setBlendMode(Phaser.BlendModes.ADD)
+    .setDepth(25.5);
+  const plasmaDome = ctx.scene.add
+    .circle(worldX, worldY, collapseRadius * 0.58, 0xe040fb, 0.52)
+    .setBlendMode(Phaser.BlendModes.ADD)
+    .setDepth(24.5);
+  const outerWave = ctx.scene.add
+    .circle(worldX, worldY, collapseRadius * 0.16)
+    .setStrokeStyle(6.5 * s, 0x7c4dff, 0.98)
+    .setDepth(24.5);
+  const fieryWave = ctx.scene.add
+    .circle(worldX, worldY, collapseRadius * 0.14)
+    .setStrokeStyle(4.0 * s, 0xff9100, 0.98)
+    .setBlendMode(Phaser.BlendModes.ADD)
+    .setDepth(25);
+
+  // Stage 3: 16 Relativistic Starburst Rays radiating outward
+  const burstWeb = ctx.scene.add
+    .graphics()
+    .setPosition(worldX, worldY)
+    .setScale(0.28)
+    .setDepth(25.2)
+    .setBlendMode(Phaser.BlendModes.ADD);
+  const rays = 16;
+  for (let b = 0; b < rays; b++) {
+    const ang = (b / rays) * Math.PI * 2 + (Math.random() - 0.5) * 0.14;
+    const len = collapseRadius * (b % 2 === 0 ? 1.18 : 0.86);
+    const col = b % 3 === 0 ? 0xffffff : b % 3 === 1 ? 0xff9100 : 0xe040fb;
+    burstWeb.lineStyle((b % 2 === 0 ? 3.4 : 2.1) * s, col, 0.95);
+    burstWeb.lineBetween(0, 0, Math.cos(ang) * len, Math.sin(ang) * len);
+  }
+
+  ctx.scene.tweens.add({
+    targets: snapRing,
+    scale: 0.12,
+    alpha: 0,
+    duration: 110,
+    ease: 'Quad.easeIn',
+    onComplete: () => snapRing.destroy(),
+  });
+  ctx.scene.tweens.add({
+    targets: coreFlash,
+    scale: 2.45,
+    alpha: 0,
+    duration: 230,
     ease: 'Cubic.easeOut',
     onComplete: () => coreFlash.destroy(),
   });
   ctx.scene.tweens.add({
     targets: plasmaDome,
-    scale: 2.15,
+    scale: 2.3,
     alpha: 0,
-    duration: 290,
+    duration: 360,
     ease: 'Quad.easeOut',
     onComplete: () => plasmaDome.destroy(),
   });
   ctx.scene.tweens.add({
-    targets: boltWeb,
-    scale: 1.04,
-    rotation: (Math.random() - 0.5) * 0.25,
+    targets: burstWeb,
+    scale: 1.12,
+    rotation: 0.35,
     alpha: 0,
-    duration: 310,
+    duration: 380,
     ease: 'Cubic.easeOut',
-    onComplete: () => boltWeb.destroy(),
+    onComplete: () => burstWeb.destroy(),
   });
   ctx.scene.tweens.add({
-    targets: [outerWave, innerWave],
-    radius: blastRadius,
+    targets: [outerWave, fieryWave],
+    radius: collapseRadius * 1.15,
     alpha: 0,
-    duration: 340,
+    duration: 420,
     ease: 'Cubic.easeOut',
     onComplete: () => {
       outerWave.destroy();
-      innerWave.destroy();
+      fieryWave.destroy();
     },
   });
-  ctx.addTrauma(0.68);
+  ctx.addTrauma(0.95);
 }
 
 export function emitPhantomActivateEffect(

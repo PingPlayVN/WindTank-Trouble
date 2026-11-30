@@ -62,6 +62,58 @@ export function tryApplyCratePickup(
       skill: rolledSkill,
       ammo: desc.ammo,
       chargingLaserRemaining: 0,
+      idleExpireRemaining: POWERUP_CONFIG.skillHoldTimeoutSec,
+    },
+  };
+}
+
+/**
+ * Counts down the 20s inactivity timer (`skillHoldTimeoutSec`) while a tank holds an unused skill.
+ * Pauses automatically while actively channeling Laser, sweeping Reaper, or awaiting a planted Warp Beacon,
+ * and reverts the tank back to its default weapon (`skill: null, ammo: 0`) when the timer expires.
+ */
+export function stepSkillIdleTimeout(
+  state: PlayerSkillState,
+  dt: number,
+  pendingLaserDischarge = false,
+): { expired: boolean; nextState: PlayerSkillState } {
+  if (!state.skill || dt <= 0) {
+    return { expired: false, nextState: { ...state } };
+  }
+  const isActivelyChannelingOrDeployed =
+    state.chargingLaserRemaining > 0 ||
+    pendingLaserDischarge ||
+    (state.reaperWindupRemaining ?? 0) > 0 ||
+    (state.reaperDeployRemaining ?? 0) > 0 ||
+    (state.reaperSpinRemaining ?? 0) > 0 ||
+    Boolean(state.warpBeaconPlaced);
+  if (isActivelyChannelingOrDeployed) {
+    return { expired: false, nextState: { ...state } };
+  }
+
+  const currentRem = state.idleExpireRemaining ?? POWERUP_CONFIG.skillHoldTimeoutSec;
+  const nextRem = currentRem - dt;
+  if (nextRem <= 0) {
+    return {
+      expired: true,
+      nextState: {
+        skill: null,
+        ammo: 0,
+        chargingLaserRemaining: 0,
+        idleExpireRemaining: 0,
+        reaperWindupRemaining: 0,
+        reaperDeployRemaining: 0,
+        reaperSpinRemaining: 0,
+        warpBeaconPlaced: false,
+      },
+    };
+  }
+
+  return {
+    expired: false,
+    nextState: {
+      ...state,
+      idleExpireRemaining: nextRem,
     },
   };
 }

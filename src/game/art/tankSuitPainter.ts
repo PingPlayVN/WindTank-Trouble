@@ -121,29 +121,22 @@ export function createTankTexture(
     ctx.arc(-20.5, 0, 3.2, 0, Math.PI * 2);
     ctx.fillStyle = '#FF1744';
     ctx.fill();
-  } else if (skill === 'emp') {
+  } else if (skill === 'blackhole') {
     for (const sign of [-1, 1]) {
       ctx.beginPath();
       ctx.moveTo(-6, sign * 11);
-      ctx.lineTo(-24, sign * 23);
-      ctx.lineTo(-7, sign * 22);
+      ctx.quadraticCurveTo(-22, sign * 24, -4, sign * 23);
       ctx.lineTo(10, sign * 13);
       ctx.closePath();
-      ctx.fillStyle = '#0D0A22';
+      ctx.fillStyle = '#070314';
       ctx.fill();
       ctx.lineWidth = 1.8;
-      ctx.strokeStyle = '#651FFF';
+      ctx.strokeStyle = '#E040FB';
       ctx.stroke();
 
-      ctx.strokeStyle = '#00E5FF';
-      ctx.lineWidth = 1.8;
       ctx.beginPath();
-      ctx.moveTo(-19, sign * 20.5);
-      ctx.lineTo(-4, sign * 16.5);
-      ctx.stroke();
-      ctx.fillStyle = '#FFEA00';
-      ctx.beginPath();
-      ctx.arc(-12, sign * 18.5, 2.0, 0, Math.PI * 2);
+      ctx.arc(-11, sign * 18.5, 2.5, 0, Math.PI * 2);
+      ctx.fillStyle = '#FF9100';
       ctx.fill();
     }
   } else if (skill === 'phantom') {
@@ -309,15 +302,16 @@ export function createTankTexture(
     ctx.strokeStyle = '#FF1744';
     ctx.lineWidth = 2.4;
     ctx.stroke();
-  } else if (skill === 'emp') {
-    ctx.strokeStyle = '#00E5FF';
+  } else if (skill === 'blackhole') {
+    ctx.strokeStyle = '#E040FB';
     ctx.lineWidth = 2.6;
     ctx.beginPath();
-    ctx.moveTo(-13, -7);
-    ctx.lineTo(-2, -1);
-    ctx.lineTo(-6, 4);
-    ctx.lineTo(12, 8);
+    ctx.arc(0, 0, 10.5, 0.2, Math.PI * 1.65);
     ctx.stroke();
+    ctx.fillStyle = '#05020C';
+    ctx.beginPath();
+    ctx.arc(0, 0, 5.2, 0, Math.PI * 2);
+    ctx.fill();
   } else if (skill === 'phantom') {
     ctx.strokeStyle = 'rgba(237, 231, 246, 0.85)';
     ctx.lineWidth = 2.4;
@@ -566,25 +560,25 @@ export function createTankTexture(
       ctx.strokeStyle = '#FF1744';
       ctx.stroke();
     }
-  } else if (skill === 'emp') {
+  } else if (skill === 'blackhole') {
     for (const py of [-5.8, 2.4]) {
-      roundRectPath(ctx, 2, py, 26, 3.4, 1.3);
-      ctx.fillStyle = '#0D0A22';
+      roundRectPath(ctx, 2, py, 25, 3.4, 1.3);
+      ctx.fillStyle = '#070314';
       ctx.fill();
       ctx.lineWidth = 1.6;
-      ctx.strokeStyle = '#651FFF';
+      ctx.strokeStyle = '#E040FB';
       ctx.stroke();
     }
     ctx.beginPath();
-    ctx.arc(25.5, 0, 4.8, 0, Math.PI * 2);
-    ctx.fillStyle = '#00E5FF';
+    ctx.arc(25.5, 0, 5.2, 0, Math.PI * 2);
+    ctx.fillStyle = '#030109';
     ctx.fill();
-    ctx.lineWidth = 1.8;
-    ctx.strokeStyle = '#0D0A22';
+    ctx.lineWidth = 2.0;
+    ctx.strokeStyle = '#FF9100';
     ctx.stroke();
     ctx.beginPath();
-    ctx.arc(25.5, 0, 2.1, 0, Math.PI * 2);
-    ctx.fillStyle = '#FFFFFF';
+    ctx.arc(25.5, 0, 2.4, 0, Math.PI * 2);
+    ctx.fillStyle = '#E040FB';
     ctx.fill();
   } else if (skill === 'phantom') {
     for (const sign of [-1, 1]) {
@@ -673,7 +667,7 @@ export function createTankTexture(
       drill: '#FFD600',
       shield: '#1DE9B6',
       reaper: '#FF1744',
-      emp: '#00E5FF',
+      blackhole: '#E040FB',
       phantom: '#EA80FC',
       cryo: '#84FFFF',
       barrier: '#69F0AE',

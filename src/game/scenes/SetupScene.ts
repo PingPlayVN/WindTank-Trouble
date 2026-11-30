@@ -79,9 +79,9 @@ export class SetupScene extends Phaser.Scene {
     });
 
     const header = this.add
-      .text(DESIGN_WIDTH / 2, isMobile ? 42 : 46, 'SẢNH CHỌN XE TĂNG, ĐỘ KHÓ AI & LUẬT ĐẤU', {
+      .text(DESIGN_WIDTH / 2, isMobile ? 34 : 46, 'SẢNH CHỌN XE TĂNG, ĐỘ KHÓ AI & LUẬT ĐẤU', {
         fontFamily: "'Segoe UI', 'Inter', sans-serif",
-        fontSize: isMobile ? '26px' : '28px',
+        fontSize: isMobile ? '25px' : '28px',
         fontStyle: '900',
         color: UI_COLORS.inkDarkHex,
       })
@@ -93,11 +93,11 @@ export class SetupScene extends Phaser.Scene {
       const mobileSub = this.add
         .text(
           DESIGN_WIDTH / 2,
-          82,
+          66,
           'Chọn màu sơn, bật/tắt Máy AI (4 cấp độ) hoặc để 2 Người Chơi ngồi đối diện trên 1 máy',
           {
             fontFamily: "'Segoe UI', 'Inter', sans-serif",
-            fontSize: '13px',
+            fontSize: '12.5px',
             fontStyle: '800',
             color: UI_COLORS.inkMutedHex,
           },
@@ -108,7 +108,7 @@ export class SetupScene extends Phaser.Scene {
       const counts: Array<2 | 3 | 4> = [2, 3, 4];
       counts.forEach((cnt, idx) => {
         const btn = createArcadeButton(this, {
-          x: DESIGN_WIDTH / 2 - 270 + idx * 146,
+          x: 260 + idx * 148,
           y: 102,
           width: 136,
           height: 40,
@@ -126,12 +126,12 @@ export class SetupScene extends Phaser.Scene {
       });
     }
 
-    const topRowY = isMobile ? 84 : 102;
+    const topRowY = isMobile ? 102 : 102;
     const garageTopBtn = createArcadeButton(this, {
-      x: isMobile ? DESIGN_WIDTH / 2 - 190 : DESIGN_WIDTH / 2 + 178,
+      x: isMobile ? 518 : 754,
       y: topRowY,
-      width: 196,
-      height: isMobile ? 36 : 40,
+      width: isMobile ? 204 : 196,
+      height: isMobile ? 34 : 40,
       lipHeight: 2.5,
       label: '🛡️ XƯỞNG CHIẾN XA',
       fontSize: 13,
@@ -143,10 +143,10 @@ export class SetupScene extends Phaser.Scene {
     topItems.push(garageTopBtn.container);
 
     this.skinModeBtn = createArcadeButton(this, {
-      x: isMobile ? DESIGN_WIDTH / 2 + 165 : DESIGN_WIDTH / 2 + 398,
+      x: isMobile ? 750 : 976,
       y: topRowY,
-      width: 224,
-      height: isMobile ? 36 : 40,
+      width: isMobile ? 228 : 224,
+      height: isMobile ? 34 : 40,
       lipHeight: 2.5,
       label: '',
       fontSize: 12,
@@ -491,10 +491,10 @@ export class SetupScene extends Phaser.Scene {
     // On Mobile, display ONLY the 2 playable tank cards in wide, thumb-friendly proportions!
     const slotCount = isMobile ? 2 : 4;
     const cardW = isMobile ? 436 : 266;
-    const cardH = isMobile ? 404 : 382;
+    const cardH = isMobile ? 396 : 382;
     const cardStepX = isMobile ? 468 : 288;
     const startX = DESIGN_WIDTH / 2 - ((slotCount - 1) / 2) * cardStepX;
-    const cardY = isMobile ? 320 : 342;
+    const cardY = isMobile ? 338 : 342;
 
     for (let i = 0; i < slotCount; i++) {
       const pIdx = i as PlayerIndex;

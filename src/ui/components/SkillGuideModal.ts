@@ -408,6 +408,8 @@ export class SkillGuideModal {
       ammoPreview = this.scene.add.image(previewX, top + 186, 'projectile_drill').setScale(0.95);
     } else if (desc.id === 'flame') {
       ammoPreview = this.scene.add.image(previewX, top + 186, 'projectile_flame').setScale(0.85);
+    } else if (desc.id === 'blackhole') {
+      ammoPreview = this.scene.add.image(previewX, top + 186, 'projectile_blackhole_orb').setScale(1.0);
     } else {
       ammoPreview = this.scene.add.image(previewX, top + 186, 'projectile_missile').setScale(0.95);
     }

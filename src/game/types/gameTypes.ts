@@ -91,7 +91,7 @@ export type SkillId =
   | 'flame'
   | 'scatter'
   | 'reaper'
-  | 'emp'
+  | 'blackhole'
   | 'phantom'
   | 'cryo'
   | 'barrier'
@@ -106,7 +106,7 @@ export type ProjectileVariant =
   | 'scatter'
   | 'drill'
   | 'flame'
-  | 'emp_orb'
+  | 'blackhole_orb'
   | 'cryo_orb';
 
 export type BounceBehavior = 'reflect' | 'shatter' | 'slide' | 'drill';

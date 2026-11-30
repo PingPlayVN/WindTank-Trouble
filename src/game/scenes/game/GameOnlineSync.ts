@@ -3,7 +3,11 @@ import { POWERUP_CONFIG } from '../../config/gameplayConfig';
 import type { Tank } from '../../entities/Tank';
 import { audioManager } from '../../managers/AudioManager';
 import type { ScoreManager } from '../../managers/ScoreManager';
-import { buildArenaLayout } from '../../maps/MazeBuilder';
+import {
+  buildArenaLayout,
+  computeArenaSyncKey,
+  syncArenaGridWallsInPlace,
+} from '../../maps/MazeBuilder';
 import {
   peerMultiplayer,
   type NetGameEvent,
@@ -67,7 +71,7 @@ export function broadcastHostWorldSnapshot(params: {
 
   peerMultiplayer.sendWorldSnapshot({
     roundNumber: scoreManager.getRoundNumber(),
-    arenaKey: `${arena.grid.cols}x${arena.grid.rows}@${arena.originX},${arena.originY},${arena.cellSize}`,
+    arenaKey: computeArenaSyncKey(arena),
     phase: matchSystem.getPhase(),
     scores: [scoreManager.getScore(0), scoreManager.getScore(1)],
     ties: scoreManager.getTies(),
@@ -88,13 +92,14 @@ export function broadcastHostWorldSnapshot(params: {
         hasArmor: t.hasArmorHpEnabled(),
         skill: sk.skill,
         skillAmmo: sk.ammo,
+        skillExpireRemaining:
+          sk.skill !== null ? Math.round(t.getSkillIdleExpireRemainingSec() * 10) / 10 : 0,
         chargingLaserRemaining: Math.round(sk.chargingLaserRemaining * 100) / 100,
         reaperWindupRemaining: Math.round((sk.reaperWindupRemaining ?? 0) * 100) / 100,
         reaperDeployRemaining: Math.round((sk.reaperDeployRemaining ?? 0) * 100) / 100,
         reaperSpinRemaining: Math.round((sk.reaperSpinRemaining ?? 0) * 100) / 100,
         shieldRemaining: Math.round(t.getShieldRemainingSec() * 100) / 100,
         phantomRemaining: Math.round(t.getPhantomRemainingSec() * 100) / 100,
-        empJamRemaining: Math.round(t.getEmpJamRemainingSec() * 100) / 100,
         frozenRemaining: Math.round(t.getFrozenRemainingSec() * 100) / 100,
         cryoChillRatio: Math.round(t.getCryoChillRatio() * 100) / 100,
         onIceFloor: t.isOnIceFloor(),
@@ -106,6 +111,7 @@ export function broadcastHostWorldSnapshot(params: {
     mines: entities.mines,
     spikeZones: entities.spikeZones,
     cryoZones: entities.cryoZones,
+    blackHoleZones: entities.blackHoleZones,
     barriers: entities.barriers,
     warpBeacons: entities.warpBeacons,
     barrels: tntBarrelSystem.getNetworkSnapshots(),
@@ -126,6 +132,8 @@ export interface GuestNetEventContext {
   setGuestRoundPhase: (phase: RoundPhase) => void;
   setMatchCrateTimerSec: (sec: number) => void;
   redrawWallLayer: () => void;
+  recomputePerimeterWalls?: () => void;
+  onSceneTransition?: () => void;
   emitHudSync: () => void;
 }
 
@@ -144,6 +152,8 @@ export function handleGuestNetEvent(ev: NetGameEvent, ctx: GuestNetEventContext)
     setGuestRoundPhase,
     setMatchCrateTimerSec,
     redrawWallLayer,
+    recomputePerimeterWalls,
+    onSceneTransition,
     emitHudSync,
   } = ctx;
 
@@ -168,9 +178,9 @@ export function handleGuestNetEvent(ev: NetGameEvent, ctx: GuestNetEventContext)
       } else if (ev.variant === 'scatter') {
         audioManager.playScatterShot();
         effectsSystem.emitScatterMuzzle(ev.x, ev.y, ev.angle);
-      } else if (ev.variant === 'emp_orb') {
-        audioManager.playEmpLaunch();
-        effectsSystem.emitEmpMuzzle(ev.x, ev.y, ev.angle);
+      } else if (ev.variant === 'blackhole_orb') {
+        audioManager.playBlackHoleLaunch();
+        effectsSystem.emitBlackHoleMuzzle(ev.x, ev.y, ev.angle);
       } else if (ev.variant === 'cryo_orb') {
         audioManager.playCryoShot();
         effectsSystem.emitCryoMuzzle(ev.x, ev.y, ev.angle);
@@ -262,12 +272,17 @@ export function handleGuestNetEvent(ev: NetGameEvent, ctx: GuestNetEventContext)
         effectsSystem.emitReaperUnfurlBurst(ev.x, ev.y);
       } else if (ev.sub === 'bullet_burned') {
         effectsSystem.emitBulletIncinerated(ev.x, ev.y);
-      } else if (ev.sub === 'emp_blast') {
-        const r = ev.radius ?? arena.cellSize * POWERUP_CONFIG.empBlastCellsRadius;
-        audioManager.playEmpBlast();
-        effectsSystem.emitEmpBlast(ev.x, ev.y, r);
-        powerUpSystem.triggerEmpCataclysmVisual(ev.x, ev.y, r);
-        nightVisionSystem.triggerExplosionFlash(ev.x, ev.y, 240);
+      } else if (ev.sub === 'blackhole_open') {
+        const r = ev.radius ?? arena.cellSize * POWERUP_CONFIG.blackHolePullCellsRadius;
+        audioManager.playBlackHoleOpen();
+        effectsSystem.emitBlackHoleSpawn(ev.x, ev.y, r);
+        nightVisionSystem.triggerExplosionFlash(ev.x, ev.y, r * 1.45);
+      } else if (ev.sub === 'blackhole_collapse') {
+        const r = ev.radius ?? arena.cellSize * POWERUP_CONFIG.blackHoleCollapseCellsRadius;
+        audioManager.playBlackHoleCollapse();
+        effectsSystem.emitBlackHoleCollapse(ev.x, ev.y, r);
+        powerUpSystem.triggerBlackHoleCataclysmVisual(ev.x, ev.y, r);
+        nightVisionSystem.triggerExplosionFlash(ev.x, ev.y, 260);
       } else if (ev.sub === 'phantom_activate') {
         audioManager.playPhantomActivate();
         effectsSystem.emitPhantomActivate(ev.x, ev.y);
@@ -297,6 +312,8 @@ export function handleGuestNetEvent(ev: NetGameEvent, ctx: GuestNetEventContext)
         powerUpSystem.triggerWarpCataclysmVisual(ev.x, ev.y, tx, ty, br);
         nightVisionSystem.triggerExplosionFlash(ev.x, ev.y, 210);
         nightVisionSystem.triggerExplosionFlash(tx, ty, 210);
+      } else if (ev.sub === 'suit_revert') {
+        effectsSystem.emitSuitRevert(ev.x, ev.y);
       }
       return false;
 
@@ -322,48 +339,101 @@ export function handleGuestNetEvent(ev: NetGameEvent, ctx: GuestNetEventContext)
       scene.events.emit('round-resolved', ev.summary);
       return false;
 
-    case 'advance_round':
+    case 'advance_round': {
+      peerMultiplayer.clearSnapshotsForOtherRounds(ev.roundNumber);
       while (scoreManager.getRoundNumber() < ev.roundNumber) {
         scoreManager.advanceToNextRound();
       }
       setMatchCrateTimerSec(ev.crateTimerSec);
-      if (onlineConfig) {
-        if (ev.grid) {
-          onlineConfig.authoritativeRound = ev.roundNumber;
-          onlineConfig.authoritativeGrid = ev.grid;
+      const clonedGrid = ev.grid
+        ? {
+            ...ev.grid,
+            hWalls: ev.grid.hWalls.map((row) => row.slice()),
+            vWalls: ev.grid.vWalls.map((row) => row.slice()),
+          }
+        : undefined;
+      const targets = [onlineConfig, peerMultiplayer.getActiveMatchConfig()].filter(
+        (c): c is OnlineMatchConfig => Boolean(c),
+      );
+      for (const cfg of targets) {
+        cfg.mapMode = peerMultiplayer.getState().mapMode;
+        if (clonedGrid) {
+          cfg.authoritativeRound = ev.roundNumber;
+          cfg.authoritativeGrid = clonedGrid;
         }
         if (ev.viewport) {
-          onlineConfig.authoritativeViewport = ev.viewport;
+          cfg.authoritativeViewport = { ...ev.viewport };
         }
       }
+      onSceneTransition?.();
       scene.scene.restart({
         freshMatch: false,
-        onlineMatch: onlineConfig ?? undefined,
+        onlineMatch: onlineConfig ?? peerMultiplayer.getActiveMatchConfig() ?? undefined,
       });
       return true;
+    }
 
     case 'arena_resync': {
-      const curLocalKey = `${arena.grid.cols}x${arena.grid.rows}@${arena.originX},${arena.originY},${arena.cellSize}`;
-      const syncedLayout = buildArenaLayout(ev.grid, 2, currentRoundSeed, ev.viewport);
-      const syncedKey = `${syncedLayout.grid.cols}x${syncedLayout.grid.rows}@${syncedLayout.originX},${syncedLayout.originY},${syncedLayout.cellSize}`;
+      const clonedGrid = {
+        ...ev.grid,
+        hWalls: ev.grid.hWalls.map((row) => row.slice()),
+        vWalls: ev.grid.vWalls.map((row) => row.slice()),
+      };
+      const targets = [onlineConfig, peerMultiplayer.getActiveMatchConfig()].filter(
+        (c): c is OnlineMatchConfig => Boolean(c),
+      );
+      for (const cfg of targets) {
+        cfg.mapMode = peerMultiplayer.getState().mapMode;
+        cfg.authoritativeRound = ev.roundNumber;
+        cfg.authoritativeGrid = clonedGrid;
+        cfg.authoritativeViewport = { ...ev.viewport };
+      }
+
+      if (ev.roundNumber !== scoreManager.getRoundNumber()) {
+        peerMultiplayer.clearSnapshotsForOtherRounds(ev.roundNumber);
+        while (scoreManager.getRoundNumber() < ev.roundNumber) {
+          scoreManager.advanceToNextRound();
+        }
+        onSceneTransition?.();
+        scene.scene.restart({
+          freshMatch: false,
+          onlineMatch: onlineConfig ?? peerMultiplayer.getActiveMatchConfig() ?? undefined,
+        });
+        return true;
+      }
+
+      const curLocalKey = computeArenaSyncKey(arena);
+      const syncedLayout = buildArenaLayout(clonedGrid, 2, currentRoundSeed, ev.viewport);
+      const syncedKey = computeArenaSyncKey(syncedLayout);
       if (curLocalKey === syncedKey) return false;
-      while (scoreManager.getRoundNumber() < ev.roundNumber) {
-        scoreManager.advanceToNextRound();
+
+      const sameFrameGeometry =
+        arena.grid.cols === syncedLayout.grid.cols &&
+        arena.grid.rows === syncedLayout.grid.rows &&
+        arena.originX === syncedLayout.originX &&
+        arena.originY === syncedLayout.originY &&
+        arena.cellSize === syncedLayout.cellSize;
+
+      if (sameFrameGeometry) {
+        if (syncArenaGridWallsInPlace(arena, clonedGrid)) {
+          recomputePerimeterWalls?.();
+          redrawWallLayer();
+        }
+        return false;
       }
-      if (onlineConfig) {
-        onlineConfig.authoritativeRound = ev.roundNumber;
-        onlineConfig.authoritativeGrid = ev.grid;
-        onlineConfig.authoritativeViewport = ev.viewport;
-      }
+
+      peerMultiplayer.clearSnapshotsForOtherRounds(ev.roundNumber);
+      onSceneTransition?.();
       scene.scene.restart({
         freshMatch: false,
-        onlineMatch: onlineConfig ?? undefined,
+        onlineMatch: onlineConfig ?? peerMultiplayer.getActiveMatchConfig() ?? undefined,
       });
       return true;
     }
 
     case 'match_victory':
       setGuestRoundPhase('match_over');
+      onSceneTransition?.();
       scene.scene.stop('UIScene');
       scene.scene.start('ResultScene', {
         summary: ev.summary,
@@ -372,6 +442,7 @@ export function handleGuestNetEvent(ev: NetGameEvent, ctx: GuestNetEventContext)
       return true;
 
     case 'rematch_start':
+      onSceneTransition?.();
       scene.scene.restart({
         freshMatch: true,
         seed: ev.config.matchSeed,
