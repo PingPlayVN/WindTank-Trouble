@@ -21,7 +21,12 @@ import {
   type LobbySharedState,
   type OnlineMatchConfig,
 } from '../network/PeerMultiplayerManager';
-import { normalizeRoomCode } from '../network/roomCode';
+import {
+  appendRoomCodeKey,
+  normalizeRoomCode,
+  parsePastedRoomCode,
+  ROOM_CODE_LENGTH,
+} from '../network/roomCode';
 import {
   animateStaggeredEntrance,
   createArcadeButton,
@@ -30,6 +35,7 @@ import {
 } from '../../ui/components/ArcadeWidgets';
 import { createMobileFullscreenControls } from '../../ui/components/FullscreenPromptWidget';
 import { MatchRulesModal } from '../../ui/components/MatchRulesModal';
+import { RoomCodeKeyboardModal } from '../../ui/components/RoomCodeKeyboardModal';
 import { TankGarageModal } from '../../ui/components/TankGarageModal';
 
 interface OnlineLobbyInitData {
@@ -40,6 +46,7 @@ export class OnlineLobbyScene extends Phaser.Scene {
   private autoJoinCode: string | null = null;
   private modeTab: 'host' | 'join' = 'host';
   private joinCodeBuffer = '';
+  private joinKeyHistory = '';
   private isTypingCode = false;
   private copyToastTimer: Phaser.Time.TimerEvent | null = null;
 
@@ -53,9 +60,11 @@ export class OnlineLobbyScene extends Phaser.Scene {
 
   private activeRulesModal: MatchRulesModal | null = null;
   private activeGarageModal: TankGarageModal | null = null;
+  private activeKeyboardModal: RoomCodeKeyboardModal | null = null;
   private unsubLobby: (() => void) | null = null;
   private unsubMatchStart: (() => void) | null = null;
   private onKeyDownBound!: (e: KeyboardEvent) => void;
+  private onPasteBound!: (e: ClipboardEvent) => void;
   private previewSprites: Phaser.GameObjects.Image[] = [];
 
   constructor() {
@@ -69,6 +78,7 @@ export class OnlineLobbyScene extends Phaser.Scene {
   create(): void {
     this.activeRulesModal = null;
     this.activeGarageModal = null;
+    this.activeKeyboardModal = null;
     this.previewSprites = [];
     mobileOrientationManager.syncLayout();
     this.cameras.main.fadeIn(200, 238, 238, 236);
@@ -111,7 +121,7 @@ export class OnlineLobbyScene extends Phaser.Scene {
       label: '🏠 TẠO PHÒNG MỚI (CHỦ PHÒNG)',
       fontSize: 14.5,
       onClick: () => {
-        if (this.activeRulesModal) return;
+        if (this.hasOpenModal()) return;
         this.switchToHostTab();
       },
     });
@@ -124,7 +134,7 @@ export class OnlineLobbyScene extends Phaser.Scene {
       label: '🔑 NHẬP MÃ VÀO PHÒNG (KHÁCH)',
       fontSize: 14.5,
       onClick: () => {
-        if (this.activeRulesModal) return;
+        if (this.hasOpenModal()) return;
         this.switchToJoinTab();
       },
     });
@@ -169,7 +179,7 @@ export class OnlineLobbyScene extends Phaser.Scene {
       fontSize: 14.5,
       fillColor: UI_COLORS.cardBg,
       onClick: () => {
-        if (this.activeRulesModal) return;
+        if (this.hasOpenModal()) return;
         this.clearUrlRoomParam();
         peerMultiplayer.disconnect();
         this.scene.start('MenuScene');
@@ -212,10 +222,13 @@ export class OnlineLobbyScene extends Phaser.Scene {
     }
 
     this.onKeyDownBound = (e: KeyboardEvent) => this.handleKeyDown(e);
+    this.onPasteBound = (e: ClipboardEvent) => this.handlePaste(e);
     window.addEventListener('keydown', this.onKeyDownBound);
+    window.addEventListener('paste', this.onPasteBound);
 
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       window.removeEventListener('keydown', this.onKeyDownBound);
+      window.removeEventListener('paste', this.onPasteBound);
       fsControls.destroy();
       this.unsubLobby?.();
       this.unsubLobby = null;
@@ -225,6 +238,8 @@ export class OnlineLobbyScene extends Phaser.Scene {
       this.activeRulesModal = null;
       this.activeGarageModal?.close(true);
       this.activeGarageModal = null;
+      this.activeKeyboardModal?.close(true);
+      this.activeKeyboardModal = null;
       if (this.copyToastTimer) {
         this.copyToastTimer.remove();
         this.copyToastTimer = null;
@@ -417,33 +432,52 @@ export class OnlineLobbyScene extends Phaser.Scene {
         })
         .setOrigin(0.5, 0.5);
 
-      const inputBg = this.add
-        .rectangle(cx, cy - 110, 368, 76, this.isTypingCode ? 0xfffde7 : 0xf4f6f8, 1)
-        .setStrokeStyle(3, this.isTypingCode ? 0x1e88e5 : UI_COLORS.inkDark, 1)
+      const inputBoxGfx = this.add.graphics();
+      inputBoxGfx.fillStyle(0x1d1f22, 0.14);
+      inputBoxGfx.fillRoundedRect(cx - 184 + 3, cy - 148 + 4, 368, 78, 12);
+      inputBoxGfx.fillStyle(this.joinCodeBuffer.length >= ROOM_CODE_LENGTH ? 0xfff8e1 : this.isTypingCode ? 0xfffde7 : 0xf4f6f8, 1);
+      inputBoxGfx.fillRoundedRect(cx - 184, cy - 148, 368, 78, 12);
+      inputBoxGfx.lineStyle(
+        3,
+        this.joinCodeBuffer.length >= ROOM_CODE_LENGTH
+          ? 0xf9a825
+          : this.isTypingCode
+            ? 0x1e88e5
+            : UI_COLORS.inkDark,
+        1,
+      );
+      inputBoxGfx.strokeRoundedRect(cx - 184, cy - 148, 368, 78, 12);
+
+      const inputHitZone = this.add
+        .zone(cx, cy - 109, 368, 78)
+        .setOrigin(0.5, 0.5)
         .setInteractive({ useHandCursor: true });
 
-      inputBg.on('pointerdown', () => {
-        // On mobile devices, prompt native virtual keyboard cleanly if tapped!
+      inputHitZone.on('pointerdown', () => {
+        audioManager.playUiClick(false);
         this.isTypingCode = true;
-        if (settingsManager.isTouchControlsActive() && typeof window.prompt === 'function') {
-          const entered = window.prompt('Nhập mã phòng (ví dụ WT-4829 hoặc 4829):', this.joinCodeBuffer);
-          if (entered !== null) {
-            this.joinCodeBuffer = normalizeRoomCode(entered);
-          }
-        }
-        this.renderLobbyState(peerMultiplayer.getState());
+        this.openRoomCodeKeyboard();
       });
 
       const shownCode = this.joinCodeBuffer
-        ? `WT-${this.joinCodeBuffer.padEnd(4, '_')}`
+        ? `WT-${this.joinCodeBuffer.padEnd(ROOM_CODE_LENGTH, '_')}`
         : 'WT-____';
       const inputTxt = this.add
-        .text(cx, cy - 110, shownCode, {
+        .text(cx, cy - 115, shownCode, {
           fontFamily: "'Consolas', 'Segoe UI', monospace",
           fontSize: '38px',
           fontStyle: '900',
           color: this.joinCodeBuffer ? UI_COLORS.inkDarkHex : '#90A4AE',
           letterSpacing: 3,
+        })
+        .setOrigin(0.5, 0.5);
+
+      const inputSubHint = this.add
+        .text(cx, cy - 82, '⌨ Chạm vào ô này để mở Bàn Phím Ảo nhập mã', {
+          fontFamily: "'Segoe UI', 'Inter', sans-serif",
+          fontSize: '11px',
+          fontStyle: '800',
+          color: '#1E88E5',
         })
         .setOrigin(0.5, 0.5);
 
@@ -459,14 +493,18 @@ export class OnlineLobbyScene extends Phaser.Scene {
           try {
             const clip = await navigator.clipboard.readText();
             if (clip) {
-              const extracted = normalizeRoomCode(clip);
+              const extracted = parsePastedRoomCode(clip);
               if (extracted) {
                 this.joinCodeBuffer = extracted;
+                this.joinKeyHistory = extracted;
                 this.renderLobbyState(peerMultiplayer.getState());
+                this.showToast(`📋 Đã dán mã phòng WT-${extracted}!`);
+              } else {
+                this.showToast('Bộ nhớ tạm không có mã hợp lệ — hãy mở Bàn Phím Ảo để nhập!');
               }
             }
           } catch {
-            this.showToast('Hãy gõ trực tiếp 4 ký tự cuối của mã phòng trên bàn phím!');
+            this.openRoomCodeKeyboard();
           }
         },
       });
@@ -481,6 +519,7 @@ export class OnlineLobbyScene extends Phaser.Scene {
         fillColor: UI_COLORS.cardAltBg,
         onClick: () => {
           this.joinCodeBuffer = '';
+          this.joinKeyHistory = '';
           this.isTypingCode = true;
           this.renderLobbyState(peerMultiplayer.getState());
         },
@@ -498,8 +537,8 @@ export class OnlineLobbyScene extends Phaser.Scene {
         hoverColor: st.connected ? 0x388e3c : 0x2196f3,
         textColor: '#FFFFFF',
         onClick: () => {
-          if (this.joinCodeBuffer.length < 4) {
-            this.showToast('Vui lòng nhập đủ 4 ký tự mã phòng (ví dụ: 4829)!');
+          if (this.joinCodeBuffer.length < ROOM_CODE_LENGTH) {
+            this.openRoomCodeKeyboard();
             return;
           }
           this.isTypingCode = false;
@@ -507,28 +546,20 @@ export class OnlineLobbyScene extends Phaser.Scene {
         },
       });
 
-      // Compact on-screen keypad hint + mobile tap prompt button
+      // In-game tactile arcade virtual keyboard launcher (works seamlessly in Fullscreen on Mobile & PC!)
       const mobilePromptBtn = createArcadeButton(this, {
         x: cx,
         y: cy + 88,
-        width: 280,
-        height: 36,
-        label: '⌨ MỞ BÀN PHÍM NHẬP MÃ (MOBILE)',
-        fontSize: 12,
-        fillColor: 0xe3f2fd,
-        hoverColor: 0xbbdefb,
-        textColor: '#0D47A1',
+        width: 312,
+        height: 40,
+        lipHeight: 3,
+        label: '⌨ MỞ BÀN PHÍM ẢO NHẬP MÃ PHÒNG',
+        fontSize: 13,
+        fillColor: 0xfff8e1,
+        hoverColor: 0xffecb3,
+        textColor: '#E65100',
         onClick: () => {
-          const entered = window.prompt('Nhập mã phòng (ví dụ WT-4829):', this.joinCodeBuffer);
-          if (entered !== null) {
-            const norm = normalizeRoomCode(entered);
-            this.joinCodeBuffer = norm;
-            if (norm.length >= 4) {
-              peerMultiplayer.joinRoom(norm);
-            } else {
-              this.renderLobbyState(peerMultiplayer.getState());
-            }
-          }
+          this.openRoomCodeKeyboard();
         },
       });
 
@@ -536,10 +567,10 @@ export class OnlineLobbyScene extends Phaser.Scene {
         .text(
           cx,
           cy + 156,
-          'Gõ trực tiếp 4 ký tự sau dấu gạch ngang (ví dụ: 4829 cho phòng WT-4829)\nhoặc bấm thẳng vào Link Mời của bạn bè để tự động điền mã!',
+          'Chạm ô mã hoặc bấm "MỞ BÀN PHÍM ẢO" để nhập 4 ký tự sau WT- ngay trong game\n(giữ nguyên Toàn Màn Hình & Xoay Ngang trên điện thoại, hoặc gõ phím cứng trực tiếp)!',
           {
             fontFamily: "'Segoe UI', 'Inter', sans-serif",
-            fontSize: '12.5px',
+            fontSize: '12px',
             fontStyle: '600',
             color: UI_COLORS.inkMutedHex,
             align: 'center',
@@ -550,8 +581,10 @@ export class OnlineLobbyScene extends Phaser.Scene {
 
       this.roomPanelContainer.add([
         title,
-        inputBg,
+        inputBoxGfx,
         inputTxt,
+        inputSubHint,
+        inputHitZone,
         pasteBtn.container,
         clearBtn.container,
         connectBtn.container,
@@ -732,7 +765,7 @@ export class OnlineLobbyScene extends Phaser.Scene {
         hoverColor: 0xbbdefb,
         textColor: '#0D47A1',
         onClick: () => {
-          if (this.activeRulesModal) return;
+          if (this.hasOpenModal()) return;
           this.activeRulesModal = new MatchRulesModal(this, {
             inMatch: false,
             onRulesChanged: () => peerMultiplayer.syncHostSettingsFromManager(),
@@ -924,7 +957,7 @@ export class OnlineLobbyScene extends Phaser.Scene {
           hoverColor: 0xffecb3,
           textColor: '#E65100',
           onClick: () => {
-            if (this.activeRulesModal || this.activeGarageModal) return;
+            if (this.hasOpenModal()) return;
             this.activeGarageModal = new TankGarageModal(this, {
               initialPlayerIndex: 0,
               lockSlotSelection: true,
@@ -1021,8 +1054,52 @@ export class OnlineLobbyScene extends Phaser.Scene {
     });
   }
 
+  private hasOpenModal(): boolean {
+    return Boolean(this.activeRulesModal || this.activeGarageModal || this.activeKeyboardModal);
+  }
+
+  private openRoomCodeKeyboard(): void {
+    if (this.hasOpenModal()) return;
+    if (this.modeTab !== 'join') {
+      this.switchToJoinTab();
+    }
+    this.activeKeyboardModal = new RoomCodeKeyboardModal(this, {
+      initialCode: this.joinCodeBuffer,
+      onCodeChange: (code) => {
+        this.joinCodeBuffer = code;
+        this.joinKeyHistory = code;
+        this.renderLobbyState(peerMultiplayer.getState());
+      },
+      onSubmit: (finalCode) => {
+        this.activeKeyboardModal = null;
+        this.joinCodeBuffer = finalCode;
+        this.joinKeyHistory = finalCode;
+        this.isTypingCode = false;
+        peerMultiplayer.joinRoom(finalCode);
+      },
+      onClose: () => {
+        this.activeKeyboardModal = null;
+        this.renderLobbyState(peerMultiplayer.getState());
+      },
+    });
+  }
+
+  private handlePaste(e: ClipboardEvent): void {
+    if (this.hasOpenModal() || this.modeTab !== 'join') return;
+    const raw = e.clipboardData?.getData('text');
+    if (!raw) return;
+    const parsed = parsePastedRoomCode(raw);
+    if (parsed) {
+      e.preventDefault();
+      this.joinCodeBuffer = parsed;
+      this.joinKeyHistory = parsed;
+      this.renderLobbyState(peerMultiplayer.getState());
+      this.showToast(`📋 Đã dán mã phòng WT-${parsed}!`);
+    }
+  }
+
   private handleKeyDown(e: KeyboardEvent): void {
-    if (this.activeRulesModal) return;
+    if (this.hasOpenModal()) return;
 
     if (e.code === 'Escape' && !e.repeat) {
       this.clearUrlRoomParam();
@@ -1035,20 +1112,24 @@ export class OnlineLobbyScene extends Phaser.Scene {
       if (e.key === 'Backspace') {
         e.preventDefault();
         this.joinCodeBuffer = this.joinCodeBuffer.slice(0, -1);
+        this.joinKeyHistory = this.joinCodeBuffer;
         this.renderLobbyState(peerMultiplayer.getState());
         return;
       }
       if (e.code === 'Enter' && !e.repeat) {
         if (peerMultiplayer.isActive()) {
           peerMultiplayer.toggleGuestReady();
-        } else if (this.joinCodeBuffer.length >= 4) {
+        } else if (this.joinCodeBuffer.length >= ROOM_CODE_LENGTH) {
           peerMultiplayer.joinRoom(this.joinCodeBuffer);
+        } else {
+          this.openRoomCodeKeyboard();
         }
         return;
       }
       if (/^[a-zA-Z0-9]$/.test(e.key) && !e.ctrlKey && !e.metaKey) {
-        const nextRaw = normalizeRoomCode(this.joinCodeBuffer + e.key);
-        this.joinCodeBuffer = nextRaw.slice(0, 4);
+        const next = appendRoomCodeKey(this.joinCodeBuffer, e.key, this.joinKeyHistory);
+        this.joinCodeBuffer = next.code;
+        this.joinKeyHistory = next.history;
         this.renderLobbyState(peerMultiplayer.getState());
       }
     } else if (this.modeTab === 'host' && e.code === 'Enter' && !e.repeat) {
@@ -1066,6 +1147,8 @@ export class OnlineLobbyScene extends Phaser.Scene {
           getState: () => Readonly<LobbySharedState>;
           hostRoom: (code?: string) => void;
           joinRoom: (code: string) => void;
+          openKeyboard: () => void;
+          isKeyboardOpen: () => boolean;
           toggleGuestReady: () => void;
           hostStartMatch: (seed?: number) => OnlineMatchConfig | null;
         };
@@ -1078,9 +1161,15 @@ export class OnlineLobbyScene extends Phaser.Scene {
       },
       joinRoom: (code: string) => {
         this.modeTab = 'join';
-        this.joinCodeBuffer = normalizeRoomCode(code);
-        peerMultiplayer.joinRoom(code);
+        const clean = parsePastedRoomCode(code);
+        this.joinCodeBuffer = clean;
+        this.joinKeyHistory = clean;
+        peerMultiplayer.joinRoom(clean);
       },
+      openKeyboard: () => {
+        this.openRoomCodeKeyboard();
+      },
+      isKeyboardOpen: () => Boolean(this.activeKeyboardModal),
       toggleGuestReady: () => peerMultiplayer.toggleGuestReady(),
       hostStartMatch: (seed?: number) => peerMultiplayer.hostStartMatch(seed),
     };

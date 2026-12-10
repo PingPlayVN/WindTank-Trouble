@@ -17,6 +17,11 @@ import {
   syncArenaGridWallsInPlace,
 } from '../src/game/maps/MazeBuilder';
 import { PeerMultiplayerManager } from '../src/game/network/PeerMultiplayerManager';
+import {
+  appendRoomCodeKey,
+  parsePastedRoomCode,
+  ROOM_CODE_LENGTH,
+} from '../src/game/network/roomCode';
 import { drillMazeWallAtPoint } from '../src/game/skills/items/drillSkill';
 import { SettingsManager } from '../src/game/managers/SettingsManager';
 import {
@@ -477,4 +482,41 @@ test('Online round-end map sync & snapshot safety: wall-hash arenaKey, increment
   assert.equal(guestNet.shiftPendingEventOnGuest()?.kind, 'fight_start');
   assert.equal(guestNet.shiftPendingEventOnGuest()?.kind, 'wall_drilled');
   assert.equal(guestNet.shiftPendingEventOnGuest(), null);
+});
+
+test('In-Game Room Code Virtual Keyboard helpers handle 4-char keys, WT prefix typing, and full invite URL paste', () => {
+  assert.equal(ROOM_CODE_LENGTH, 4);
+
+  // 1. Standard 4-character typing: 4 -> 8 -> 2 -> 9
+  let state = { code: '', history: '' };
+  for (const k of ['4', '8', '2', '9', 'X']) {
+    state = appendRoomCodeKey(state.code, k, state.history);
+  }
+  assert.equal(state.code, '4829');
+
+  // 2. Genuine 4-character code starting with 'WT' (e.g. WT-WT49 -> 4 chars 'WT49')
+  let wtCode = { code: '', history: '' };
+  for (const k of ['w', 't', '4', '9']) {
+    wtCode = appendRoomCodeKey(wtCode.code, k, wtCode.history);
+  }
+  assert.equal(wtCode.code, 'WT49');
+
+  // 3. Player accidentally types literal 'W', 'T' prefix followed by 4-char code ('W','T','4','8','2','9')
+  let typedWithPrefix = { code: '', history: '' };
+  for (const k of ['W', 'T', '4', '8', '2', '9']) {
+    typedWithPrefix = appendRoomCodeKey(typedWithPrefix.code, k, typedWithPrefix.history);
+  }
+  assert.equal(typedWithPrefix.code, '4829');
+
+  // 4. Smart clipboard parser extracts 4-char room code from raw code, WT-XXXX badge, or full invite link
+  assert.equal(parsePastedRoomCode('4829'), '4829');
+  assert.equal(parsePastedRoomCode('wt-7k3p'), '7K3P');
+  assert.equal(
+    parsePastedRoomCode('https://windhub.vercel.app/entertainment/windtank?room=9m4q'),
+    '9M4Q',
+  );
+  assert.equal(
+    parsePastedRoomCode('Mời bạn vào phòng đấu xe tăng WT-5B8N tại https://windtank-trouble.vercel.app/?room=WT-5B8N'),
+    '5B8N',
+  );
 });
