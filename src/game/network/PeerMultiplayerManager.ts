@@ -17,6 +17,7 @@ import {
 } from './roomCode';
 import type { NetBarrelSnapshot } from '../systems/TntBarrelSystem';
 import type {
+  AIDifficulty,
   BattleModeId,
   MapModeId,
   MazeGridData,
@@ -38,10 +39,25 @@ const PUBLIC_ICE_SERVERS: RTCIceServer[] = [
   { urls: 'stun:stun.cloudflare.com:3478' },
 ];
 
+export type OnlineSlotKind = 'host' | 'human' | 'ai' | 'empty';
+
+export interface OnlineSlotState {
+  index: PlayerIndex;
+  kind: OnlineSlotKind;
+  connected: boolean;
+  ready: boolean;
+  colorId: string;
+  skinId: TankSkinId;
+  aiDifficulty: AIDifficulty;
+  touchActive: boolean;
+  pingMs: number;
+}
+
 export interface LobbySharedState {
   roomCode: string;
   formattedCode: string;
   role: NetworkRole;
+  localSlotIndex: PlayerIndex;
   status: 'idle' | 'creating' | 'waiting_guest' | 'connecting' | 'ready_room' | 'in_match' | 'error';
   statusMessage: string;
   connected: boolean;
@@ -55,6 +71,7 @@ export interface LobbySharedState {
   guestReady: boolean;
   hostTouchActive: boolean;
   guestTouchActive: boolean;
+  slots: OnlineSlotState[];
   mapMode: MapModeId;
   battleMode: BattleModeId;
   maxArmorHp: number;
@@ -77,6 +94,7 @@ export interface OnlineMatchConfig {
   guestColorId: string;
   hostSkinId?: TankSkinId;
   guestSkinId?: TankSkinId;
+  slots?: OnlineSlotState[];
   skinStatsEnabled?: boolean;
   mapMode: MapModeId;
   battleMode: BattleModeId;
@@ -204,7 +222,7 @@ export interface WorldSnapshotPacket {
   roundNumber: number;
   arenaKey?: string;
   phase: RoundPhase;
-  scores: [number, number];
+  scores: number[];
   ties: number;
   crateTimerSec: number;
   tanks: NetTankSnapshot[];
@@ -254,6 +272,7 @@ export type NetGameEvent =
         | 'barrier_shatter'
         | 'warp_plant'
         | 'warp_teleport'
+        | 'shockwave_pulse'
         | 'suit_revert';
       x: number;
       y: number;
@@ -287,6 +306,8 @@ type PeerPacket =
   | {
       t: 'lobby_state';
       roomCode: string;
+      assignedSlot?: PlayerIndex;
+      slots?: OnlineSlotState[];
       hostColorId: string;
       guestColorId: string;
       hostSkinId?: TankSkinId;
@@ -306,6 +327,7 @@ type PeerPacket =
     }
   | {
       t: 'guest_lobby_update';
+      slotIndex?: PlayerIndex;
       preferredColorId?: string;
       preferredSkinId?: TankSkinId;
       ready: boolean;
@@ -315,6 +337,7 @@ type PeerPacket =
   | { t: 'request_arena_sync'; roundNumber: number }
   | {
       t: 'guest_input';
+      slotIndex?: PlayerIndex;
       seq: number;
       forward: boolean;
       backward: boolean;
@@ -338,10 +361,33 @@ interface BroadcastEnvelope {
 type LobbyListener = (state: LobbySharedState) => void;
 type MatchStartListener = (config: OnlineMatchConfig) => void;
 
+interface HostGuestRecord {
+  peerKey: string;
+  slotIndex: 1 | 2 | 3;
+  transport: 'webrtc' | 'broadcast';
+  conn: DataConnection | null;
+  fastConn: DataConnection | null;
+  latestInput: {
+    forward: boolean;
+    backward: boolean;
+    left: boolean;
+    right: boolean;
+    fireHeld: boolean;
+    firePressCount: number;
+  };
+  lastConsumedFireCount: number;
+  firePendingCount: number;
+}
+
+const MAX_ONLINE_GUESTS = 3;
+const AI_DIFFICULTY_ORDER: readonly AIDifficulty[] = ['easy', 'normal', 'hard', 'super_hard'];
+
 export class PeerMultiplayerManager {
   private readonly instanceId = `wt_${Math.random().toString(36).slice(2, 10)}`;
   private peer: Peer | null = null;
   private conn: DataConnection | null = null;
+  private fastConn: DataConnection | null = null;
+  private readonly hostGuests = new Map<string, HostGuestRecord>();
   private bc: BroadcastChannel | null = null;
   private bcPeerId: string | null = null;
   private pingIntervalId: number | null = null;
@@ -393,13 +439,71 @@ export class PeerMultiplayerManager {
     this.sendRaw({ t: 'request_arena_sync', roundNumber });
   }
 
-  buildAuthoritativeRoundGrid(mapMode: MapModeId, roundNumber: number, matchSeed: number): MazeGridData {
+  buildAuthoritativeRoundGrid(
+    mapMode: MapModeId,
+    roundNumber: number,
+    matchSeed: number,
+    playerCount: 2 | 3 | 4 = 2,
+  ): MazeGridData {
     const roundSeed = (matchSeed + Math.imul(roundNumber, 0x85ebca6b)) >>> 0;
-    let grid = resolveMazeForRound(mapMode, roundNumber, 2, roundSeed);
+    let grid = resolveMazeForRound(mapMode, roundNumber, playerCount, roundSeed);
     if (!isMazeValidAndConnected(grid)) {
-      grid = resolveMazeForRound('procedural_large', roundNumber, 2, roundSeed ^ 7);
+      grid = resolveMazeForRound('procedural_large', roundNumber, playerCount, roundSeed ^ 7);
     }
     return grid;
+  }
+
+  private buildDefaultSlots(hostCol: string, guestCol: string, hostSkin: TankSkinId): OnlineSlotState[] {
+    const used = new Set<string>([hostCol, guestCol]);
+    const col2 = TANK_PALETTES.find((p) => !used.has(p.id))?.id ?? 'blue';
+    used.add(col2);
+    const col3 = TANK_PALETTES.find((p) => !used.has(p.id))?.id ?? 'gold';
+    return [
+      {
+        index: 0,
+        kind: 'host',
+        connected: true,
+        ready: true,
+        colorId: hostCol,
+        skinId: hostSkin,
+        aiDifficulty: 'normal',
+        touchActive: settingsManager.isTouchControlsActive(),
+        pingMs: 0,
+      },
+      {
+        index: 1,
+        kind: 'empty',
+        connected: false,
+        ready: false,
+        colorId: guestCol,
+        skinId: 'classic',
+        aiDifficulty: 'normal',
+        touchActive: false,
+        pingMs: 0,
+      },
+      {
+        index: 2,
+        kind: 'empty',
+        connected: false,
+        ready: false,
+        colorId: col2,
+        skinId: 'classic',
+        aiDifficulty: 'normal',
+        touchActive: false,
+        pingMs: 0,
+      },
+      {
+        index: 3,
+        kind: 'empty',
+        connected: false,
+        ready: false,
+        colorId: col3,
+        skinId: 'classic',
+        aiDifficulty: 'normal',
+        touchActive: false,
+        pingMs: 0,
+      },
+    ];
   }
 
   private createDefaultState(): LobbySharedState {
@@ -409,10 +513,12 @@ export class PeerMultiplayerManager {
       s.playerColors[1] && s.playerColors[1] !== hostCol
         ? s.playerColors[1]
         : (TANK_PALETTES.find((p) => p.id !== hostCol)?.id ?? 'green');
+    const hostSkin = settingsManager.getPlayerSkin(0);
     return {
       roomCode: '',
       formattedCode: 'WT-----',
       role: 'offline',
+      localSlotIndex: 0,
       status: 'idle',
       statusMessage: 'Chọn Tạo Phòng Mới hoặc Nhập Mã Phòng 6 ký tự từ bạn bè.',
       connected: false,
@@ -420,12 +526,13 @@ export class PeerMultiplayerManager {
       pingMs: 0,
       hostColorId: hostCol,
       guestColorId: guestCol,
-      hostSkinId: settingsManager.getPlayerSkin(0),
-      guestSkinId: settingsManager.getPlayerSkin(0),
+      hostSkinId: hostSkin,
+      guestSkinId: hostSkin,
       skinStatsEnabled: s.skinStatsEnabled,
       guestReady: false,
       hostTouchActive: settingsManager.isTouchControlsActive(),
       guestTouchActive: false,
+      slots: this.buildDefaultSlots(hostCol, guestCol, hostSkin),
       mapMode: s.mapMode,
       battleMode: s.battleMode,
       maxArmorHp: s.maxArmorHp,
@@ -445,8 +552,28 @@ export class PeerMultiplayerManager {
     return this.state.role;
   }
 
+  getLocalSlotIndex(): PlayerIndex {
+    return this.state.localSlotIndex;
+  }
+
   isActive(): boolean {
+    if (this.state.role === 'host') {
+      const hasAiSlot = this.state.slots.some((sl) => sl.index > 0 && sl.kind === 'ai');
+      return this.state.connected || hasAiSlot;
+    }
     return this.state.role !== 'offline' && this.state.connected;
+  }
+
+  canHostStartMatch(): boolean {
+    if (this.state.role !== 'host') return false;
+    const activeNonHost = this.state.slots.filter((sl) => sl.index > 0 && sl.kind !== 'empty');
+    if (activeNonHost.length === 0) return false;
+    return activeNonHost.every((sl) => sl.kind === 'ai' || (sl.connected && sl.ready));
+  }
+
+  getActiveMatchPlayerCount(): 2 | 3 | 4 {
+    const count = this.state.slots.filter((sl) => sl.kind !== 'empty').length;
+    return Math.min(4, Math.max(2, count)) as 2 | 3 | 4;
   }
 
   isOnlineSession(): boolean {
@@ -518,19 +645,22 @@ export class PeerMultiplayerManager {
         ? s.playerColors[1]
         : (TANK_PALETTES.find((p) => p.id !== hostCol)?.id ?? 'green');
 
+    const hostSkin = settingsManager.getPlayerSkin(0);
     this.state = {
       ...this.createDefaultState(),
       roomCode: code,
       formattedCode: formatRoomCode(code),
       role: 'host',
+      localSlotIndex: 0,
       status: 'waiting_guest',
-      statusMessage: `Phòng ${formatRoomCode(code)} đã sẵn sàng! Gửi mã hoặc Link Mời cho bạn bè.`,
+      statusMessage: `Phòng ${formatRoomCode(code)} đã sẵn sàng (tối đa 4 người)! Gửi mã hoặc thêm Bot AI.`,
       hostColorId: hostCol,
       guestColorId: guestCol,
-      hostSkinId: settingsManager.getPlayerSkin(0),
+      hostSkinId: hostSkin,
       guestSkinId: 'classic',
       skinStatsEnabled: s.skinStatsEnabled,
       hostTouchActive: settingsManager.isTouchControlsActive(),
+      slots: this.buildDefaultSlots(hostCol, guestCol, hostSkin),
       mapMode: s.mapMode,
       battleMode: s.battleMode,
       maxArmorHp: s.maxArmorHp,
@@ -565,12 +695,23 @@ export class PeerMultiplayerManager {
 
       peer.on('connection', (incoming) => {
         if (this.peer !== peer) return;
-        if (this.state.connected) {
-          // 1vs1 strictly: reject 3rd party connections
+        const meta = (incoming.metadata ?? {}) as { channel?: string };
+        const peerKey = incoming.peer;
+        if (meta.channel === 'fast') {
+          const existing = this.hostGuests.get(peerKey);
+          if (!existing) {
+            incoming.close();
+            return;
+          }
+          this.bindHostFastConnection(incoming, existing);
+          return;
+        }
+        if (!this.hostGuests.has(peerKey) && this.findAvailableGuestSlot() === null) {
+          // Max 4 players (1 Host + 3 Guests)
           incoming.close();
           return;
         }
-        this.bindDataConnection(incoming, 'host');
+        this.bindHostReliableConnection(incoming);
       });
 
       peer.on('error', (err: { type?: string; message?: string }) => {
@@ -630,11 +771,23 @@ export class PeerMultiplayerManager {
 
         peer.on('open', () => {
           if (this.peer !== peer || this.state.connected) return;
-          const conn = peer.connect(peerIdFromRoomCode(code), {
+          const hostPeerId = peerIdFromRoomCode(code);
+          const conn = peer.connect(hostPeerId, {
             reliable: true,
             serialization: 'json',
+            metadata: { channel: 'reliable' },
           });
-          this.bindDataConnection(conn, 'guest');
+          this.bindGuestReliableConnection(conn);
+          try {
+            const fast = peer.connect(hostPeerId, {
+              reliable: false,
+              serialization: 'json',
+              metadata: { channel: 'fast' },
+            });
+            this.bindGuestFastConnection(fast);
+          } catch {
+            // Unreliable channel is an optimization; reliable channel remains active fallback
+          }
         });
 
         peer.on('error', (err: { type?: string }) => {
@@ -664,6 +817,61 @@ export class PeerMultiplayerManager {
     }, 10000);
   }
 
+  private findAvailableGuestSlot(): (1 | 2 | 3) | null {
+    const emptySlot = this.state.slots.find((sl) => sl.index > 0 && sl.kind === 'empty');
+    if (emptySlot) return emptySlot.index as 1 | 2 | 3;
+    const aiSlot = this.state.slots.find((sl) => sl.index > 0 && sl.kind === 'ai');
+    return aiSlot ? (aiSlot.index as 1 | 2 | 3) : null;
+  }
+
+  private allocateHostGuestRecord(
+    peerKey: string,
+    transport: 'webrtc' | 'broadcast',
+    conn: DataConnection | null,
+  ): HostGuestRecord | null {
+    const existing = this.hostGuests.get(peerKey);
+    if (existing) {
+      existing.transport = transport;
+      if (conn) existing.conn = conn;
+      return existing;
+    }
+    if (this.hostGuests.size >= MAX_ONLINE_GUESTS) return null;
+    const slotIndex = this.findAvailableGuestSlot();
+    if (!slotIndex) return null;
+
+    const record: HostGuestRecord = {
+      peerKey,
+      slotIndex,
+      transport,
+      conn,
+      fastConn: null,
+      latestInput: {
+        forward: false,
+        backward: false,
+        left: false,
+        right: false,
+        fireHeld: false,
+        firePressCount: 0,
+      },
+      lastConsumedFireCount: 0,
+      firePendingCount: 0,
+    };
+    this.hostGuests.set(peerKey, record);
+
+    const slot = this.state.slots[slotIndex];
+    slot.kind = 'human';
+    slot.connected = true;
+    slot.ready = false;
+    slot.pingMs = transport === 'broadcast' ? 2 : 18;
+    if (slotIndex === 1) {
+      this.state.guestColorId = slot.colorId;
+      this.state.guestSkinId = slot.skinId;
+      this.state.guestReady = false;
+      this.state.guestTouchActive = slot.touchActive;
+    }
+    return record;
+  }
+
   private openHostBroadcastChannel(code: string): void {
     if (typeof BroadcastChannel === 'undefined') return;
     try {
@@ -675,8 +883,8 @@ export class PeerMultiplayerManager {
         if (msg.targetId && msg.targetId !== this.instanceId) return;
 
         if (msg.action === 'join_req') {
-          if (this.state.connected && this.bcPeerId !== msg.senderId) return;
-          this.bcPeerId = msg.senderId;
+          const guest = this.allocateHostGuestRecord(msg.senderId, 'broadcast', null);
+          if (!guest) return;
           bc.postMessage({
             __wtBc: true,
             senderId: this.instanceId,
@@ -688,11 +896,12 @@ export class PeerMultiplayerManager {
           return;
         }
 
-        if (this.bcPeerId === msg.senderId && this.state.transport === 'broadcast') {
+        const senderGuest = this.hostGuests.get(msg.senderId);
+        if (senderGuest && senderGuest.transport === 'broadcast') {
           if (msg.action === 'packet' && msg.packet) {
-            this.handlePacket(msg.packet);
+            this.handlePacket(msg.packet, senderGuest.peerKey);
           } else if (msg.action === 'bye') {
-            this.handleRemoteDisconnect();
+            this.handleHostGuestDisconnected(senderGuest.peerKey);
           }
         }
       };
@@ -737,19 +946,67 @@ export class PeerMultiplayerManager {
     }
   }
 
-  private bindDataConnection(conn: DataConnection, role: 'host' | 'guest'): void {
+  private bindHostReliableConnection(conn: DataConnection): void {
+    const peerKey = conn.peer;
     const finalizeOpen = () => {
-      if (this.state.connected) {
-        if (this.conn !== conn) conn.close();
+      const guest = this.allocateHostGuestRecord(peerKey, 'webrtc', conn);
+      if (!guest) {
+        conn.close();
+        return;
+      }
+      this.onTransportEstablished('webrtc');
+      this.broadcastHostLobbyState();
+    };
+
+    conn.on('open', finalizeOpen);
+    if (conn.open) {
+      finalizeOpen();
+    }
+
+    conn.on('data', (raw) => {
+      if (raw && typeof raw === 'object' && 't' in (raw as Record<string, unknown>)) {
+        this.handlePacket(raw as PeerPacket, peerKey);
+      }
+    });
+
+    conn.on('close', () => {
+      this.handleHostGuestDisconnected(peerKey);
+    });
+
+    conn.on('error', () => {
+      this.handleHostGuestDisconnected(peerKey);
+    });
+  }
+
+  private bindHostFastConnection(conn: DataConnection, guest: HostGuestRecord): void {
+    const attach = () => {
+      guest.fastConn = conn;
+    };
+    conn.on('open', attach);
+    if (conn.open) attach();
+
+    conn.on('data', (raw) => {
+      if (raw && typeof raw === 'object' && 't' in (raw as Record<string, unknown>)) {
+        this.handlePacket(raw as PeerPacket, guest.peerKey);
+      }
+    });
+    conn.on('close', () => {
+      if (guest.fastConn === conn) guest.fastConn = null;
+    });
+    conn.on('error', () => {
+      if (guest.fastConn === conn) guest.fastConn = null;
+    });
+  }
+
+  private bindGuestReliableConnection(conn: DataConnection): void {
+    const finalizeOpen = () => {
+      if (this.state.connected && this.conn && this.conn !== conn) {
+        conn.close();
         return;
       }
       this.conn = conn;
       this.onTransportEstablished('webrtc');
-      if (role === 'host') {
-        this.broadcastHostLobbyState();
-      } else {
-        this.sendGuestLobbyUpdate(this.state.guestReady);
-      }
+      this.sendGuestLobbyUpdate(this.state.guestReady);
     };
 
     conn.on('open', finalizeOpen);
@@ -777,6 +1034,27 @@ export class PeerMultiplayerManager {
     });
   }
 
+  private bindGuestFastConnection(conn: DataConnection): void {
+    const attach = () => {
+      this.fastConn = conn;
+    };
+    conn.on('open', attach);
+    if (conn.open) attach();
+
+    conn.on('data', (raw) => {
+      if (this.fastConn !== conn) return;
+      if (raw && typeof raw === 'object' && 't' in (raw as Record<string, unknown>)) {
+        this.handlePacket(raw as PeerPacket);
+      }
+    });
+    conn.on('close', () => {
+      if (this.fastConn === conn) this.fastConn = null;
+    });
+    conn.on('error', () => {
+      if (this.fastConn === conn) this.fastConn = null;
+    });
+  }
+
   private onTransportEstablished(transport: 'webrtc' | 'broadcast'): void {
     if (this.joinTimeoutId !== null) {
       clearTimeout(this.joinTimeoutId);
@@ -785,11 +1063,14 @@ export class PeerMultiplayerManager {
     this.peerDisconnectedDuringMatch = false;
     this.state.connected = true;
     this.state.transport = transport;
-    this.state.status = 'ready_room';
+    if (this.state.status !== 'in_match') {
+      this.state.status = 'ready_room';
+    }
     this.state.pingMs = transport === 'broadcast' ? 2 : 18;
+    const humanCount = this.hostGuests.size + 1;
     this.state.statusMessage =
       this.state.role === 'host'
-        ? 'Đối thủ đã vào phòng! Chờ Khách bấm SẴN SÀNG để khai chiến.'
+        ? `Đã kết nối ${humanCount}/4 người chơi! Chờ Khách bấm SẴN SÀNG hoặc thêm Bot AI.`
         : `Đã kết nối phòng ${this.state.formattedCode}! Chọn màu xe và bấm SẴN SÀNG.`;
 
     this.startPingHeartbeat();
@@ -808,10 +1089,73 @@ export class PeerMultiplayerManager {
     }, 1200);
   }
 
-  private sendRaw(packet: PeerPacket): void {
+  private sendRaw(packet: PeerPacket, targetPeerKey?: string): void {
+    if (this.state.role === 'host') {
+      const targets = targetPeerKey
+        ? ([this.hostGuests.get(targetPeerKey)].filter(Boolean) as HostGuestRecord[])
+        : Array.from(this.hostGuests.values());
+      for (const guest of targets) {
+        if (guest.transport === 'webrtc' && guest.conn?.open) {
+          guest.conn.send(packet);
+        } else if (guest.transport === 'broadcast' && this.bc) {
+          this.bc.postMessage({
+            __wtBc: true,
+            senderId: this.instanceId,
+            targetId: guest.peerKey,
+            action: 'packet',
+            packet,
+          } satisfies BroadcastEnvelope);
+        }
+      }
+      return;
+    }
     if (!this.state.connected) return;
     if (this.state.transport === 'webrtc' && this.conn?.open) {
       this.conn.send(packet);
+    } else if (this.state.transport === 'broadcast' && this.bc && this.bcPeerId) {
+      this.bc.postMessage({
+        __wtBc: true,
+        senderId: this.instanceId,
+        targetId: this.bcPeerId,
+        action: 'packet',
+        packet,
+      } satisfies BroadcastEnvelope);
+    }
+  }
+
+  /**
+   * Sends high-frequency state (`world_snapshot`, `guest_input`) over the unordered/unreliable
+   * WebRTC DataChannel (`reliable: false`) whenever available to prevent Head-of-Line blocking spikes,
+   * falling back to the reliable channel or BroadcastChannel transparently.
+   */
+  private sendFastRaw(packet: PeerPacket): void {
+    if (this.state.role === 'host') {
+      for (const guest of this.hostGuests.values()) {
+        if (guest.transport === 'webrtc') {
+          if (guest.fastConn?.open) {
+            guest.fastConn.send(packet);
+          } else if (guest.conn?.open) {
+            guest.conn.send(packet);
+          }
+        } else if (guest.transport === 'broadcast' && this.bc) {
+          this.bc.postMessage({
+            __wtBc: true,
+            senderId: this.instanceId,
+            targetId: guest.peerKey,
+            action: 'packet',
+            packet,
+          } satisfies BroadcastEnvelope);
+        }
+      }
+      return;
+    }
+    if (!this.state.connected) return;
+    if (this.state.transport === 'webrtc') {
+      if (this.fastConn?.open) {
+        this.fastConn.send(packet);
+      } else if (this.conn?.open) {
+        this.conn.send(packet);
+      }
     } else if (this.state.transport === 'broadcast' && this.bc && this.bcPeerId) {
       this.bc.postMessage({
         __wtBc: true,
@@ -837,6 +1181,36 @@ export class PeerMultiplayerManager {
     this.state.hostSkinId = settingsManager.getPlayerSkin(0);
     this.state.skinStatsEnabled = s.skinStatsEnabled;
     this.state.hostTouchActive = settingsManager.isTouchControlsActive();
+    if (this.state.slots[0]) {
+      this.state.slots[0].skinId = this.state.hostSkinId;
+      this.state.slots[0].touchActive = this.state.hostTouchActive;
+    }
+    this.broadcastHostLobbyState();
+    this.emitLobbyChange();
+  }
+
+  toggleSlotAI(slotIndex: 1 | 2 | 3): void {
+    if (this.state.role !== 'host') return;
+    const slot = this.state.slots[slotIndex];
+    if (!slot || slot.kind === 'human') return;
+    if (slot.kind === 'ai') {
+      slot.kind = 'empty';
+      slot.ready = false;
+    } else {
+      slot.kind = 'ai';
+      slot.ready = true;
+      slot.connected = false;
+    }
+    this.broadcastHostLobbyState();
+    this.emitLobbyChange();
+  }
+
+  cycleSlotAIDifficulty(slotIndex: 1 | 2 | 3): void {
+    if (this.state.role !== 'host') return;
+    const slot = this.state.slots[slotIndex];
+    if (!slot || slot.kind !== 'ai') return;
+    const idx = AI_DIFFICULTY_ORDER.indexOf(slot.aiDifficulty);
+    slot.aiDifficulty = AI_DIFFICULTY_ORDER[(idx + 1) % AI_DIFFICULTY_ORDER.length];
     this.broadcastHostLobbyState();
     this.emitLobbyChange();
   }
@@ -845,10 +1219,13 @@ export class PeerMultiplayerManager {
     const ownedSkin = settingsManager.getPlayerSkin(0);
     if (this.state.role === 'host') {
       this.state.hostSkinId = ownedSkin;
+      if (this.state.slots[0]) this.state.slots[0].skinId = ownedSkin;
       this.broadcastHostLobbyState();
       this.emitLobbyChange();
     } else if (this.state.role === 'guest') {
       this.state.guestSkinId = ownedSkin;
+      const mySlot = this.state.slots[this.state.localSlotIndex];
+      if (mySlot) mySlot.skinId = ownedSkin;
       this.sendGuestLobbyUpdate(this.state.guestReady, undefined, ownedSkin);
       this.emitLobbyChange();
     }
@@ -858,30 +1235,41 @@ export class PeerMultiplayerManager {
     if (slot === 'host' && this.state.role === 'host') {
       const next = settingsManager.cyclePlayerOwnedSkin(0, 1);
       this.state.hostSkinId = next;
+      if (this.state.slots[0]) this.state.slots[0].skinId = next;
       this.broadcastHostLobbyState();
       this.emitLobbyChange();
     } else if (slot === 'guest' && this.state.role === 'guest') {
       const next = settingsManager.cyclePlayerOwnedSkin(0, 1);
       this.state.guestSkinId = next;
+      const mySlot = this.state.slots[this.state.localSlotIndex];
+      if (mySlot) mySlot.skinId = next;
       this.sendGuestLobbyUpdate(this.state.guestReady, undefined, next);
       this.emitLobbyChange();
     }
   }
 
   cycleLobbyTankColor(slot: 'host' | 'guest'): void {
-    const currentId = slot === 'host' ? this.state.hostColorId : this.state.guestColorId;
-    const otherId = slot === 'host' ? this.state.guestColorId : this.state.hostColorId;
+    const targetIndex = slot === 'host' ? 0 : this.state.localSlotIndex || 1;
+    const currentId = this.state.slots[targetIndex]?.colorId ?? (slot === 'host' ? this.state.hostColorId : this.state.guestColorId);
+    const takenColors = new Set(
+      this.state.slots
+        .filter((sl) => sl.index !== targetIndex && sl.kind !== 'empty')
+        .map((sl) => sl.colorId),
+    );
     const idx = Math.max(0, TANK_PALETTES.findIndex((p) => p.id === currentId));
 
     for (let step = 1; step <= TANK_PALETTES.length; step++) {
       const candidate = TANK_PALETTES[(idx + step) % TANK_PALETTES.length].id;
-      if (candidate !== otherId) {
+      if (!takenColors.has(candidate)) {
         if (slot === 'host' && this.state.role === 'host') {
           this.state.hostColorId = candidate;
+          if (this.state.slots[0]) this.state.slots[0].colorId = candidate;
           this.broadcastHostLobbyState();
           this.emitLobbyChange();
         } else if (slot === 'guest' && this.state.role === 'guest') {
           this.state.guestColorId = candidate;
+          const mySlot = this.state.slots[targetIndex];
+          if (mySlot) mySlot.colorId = candidate;
           this.sendGuestLobbyUpdate(this.state.guestReady, candidate);
           this.emitLobbyChange();
         }
@@ -899,11 +1287,17 @@ export class PeerMultiplayerManager {
   }
 
   private broadcastHostLobbyState(): void {
-    if (this.state.role !== 'host' || !this.state.connected) return;
+    if (this.state.role !== 'host' || this.hostGuests.size === 0) return;
     this.state.hostTouchActive = settingsManager.isTouchControlsActive();
-    this.sendRaw({
-      t: 'lobby_state',
+    if (this.state.slots[0]) {
+      this.state.slots[0].touchActive = this.state.hostTouchActive;
+      this.state.slots[0].colorId = this.state.hostColorId;
+      this.state.slots[0].skinId = this.state.hostSkinId;
+    }
+    const basePayload = {
+      t: 'lobby_state' as const,
       roomCode: this.state.roomCode,
+      slots: this.state.slots.map((sl) => ({ ...sl })),
       hostColorId: this.state.hostColorId,
       guestColorId: this.state.guestColorId,
       hostSkinId: this.state.hostSkinId,
@@ -920,7 +1314,10 @@ export class PeerMultiplayerManager {
       powerUpSpawnIntervalSec: this.state.powerUpSpawnIntervalSec,
       maxCratesOnFloor: this.state.maxCratesOnFloor,
       enabledSkills: this.state.enabledSkills,
-    });
+    };
+    for (const guest of this.hostGuests.values()) {
+      this.sendRaw({ ...basePayload, assignedSlot: guest.slotIndex }, guest.peerKey);
+    }
   }
 
   private sendGuestLobbyUpdate(
@@ -932,6 +1329,7 @@ export class PeerMultiplayerManager {
     this.state.guestTouchActive = settingsManager.isTouchControlsActive();
     this.sendRaw({
       t: 'guest_lobby_update',
+      slotIndex: this.state.localSlotIndex,
       preferredColorId,
       preferredSkinId: preferredSkinId ?? this.state.guestSkinId,
       ready,
@@ -940,17 +1338,18 @@ export class PeerMultiplayerManager {
   }
 
   /**
-   * Host launches the synchronized 1vs1 match with an authoritative Round 1 MazeGridData & Viewport!
+   * Host launches the synchronized 2P–4P online match with an authoritative Round 1 MazeGridData & Viewport!
    */
   hostStartMatch(overrideSeed?: number): OnlineMatchConfig | null {
-    if (this.state.role !== 'host' || !this.state.connected) return null;
+    if (this.state.role !== 'host' || !this.canHostStartMatch()) return null;
     this.syncHostSettingsFromManager();
 
     const matchSeed = overrideSeed ?? (((Date.now() ^ 0x9e3779b9) >>> 0) || 4829);
     const hostTouch = Boolean(this.state.hostTouchActive);
-    const guestTouch = Boolean(this.state.guestTouchActive);
+    const guestTouch = this.state.slots.some((sl) => sl.kind === 'human' && sl.touchActive);
+    const playerCount = this.getActiveMatchPlayerCount();
     const authoritativeViewport = resolveOnlineArenaViewport(hostTouch, guestTouch);
-    const authoritativeGrid = this.buildAuthoritativeRoundGrid(this.state.mapMode, 1, matchSeed);
+    const authoritativeGrid = this.buildAuthoritativeRoundGrid(this.state.mapMode, 1, matchSeed, playerCount);
 
     const config: OnlineMatchConfig = {
       matchSeed,
@@ -964,6 +1363,7 @@ export class PeerMultiplayerManager {
       guestColorId: this.state.guestColorId,
       hostSkinId: this.state.hostSkinId,
       guestSkinId: this.state.guestSkinId,
+      slots: this.state.slots.map((sl) => ({ ...sl })),
       skinStatsEnabled: this.state.skinStatsEnabled,
       mapMode: this.state.mapMode,
       battleMode: this.state.battleMode,
@@ -985,13 +1385,14 @@ export class PeerMultiplayerManager {
   }
 
   hostTriggerRematch(): OnlineMatchConfig | null {
-    if (this.state.role !== 'host' || !this.state.connected) return null;
+    if (this.state.role !== 'host' || !this.canHostStartMatch()) return null;
     this.syncHostSettingsFromManager();
     const matchSeed = ((Date.now() ^ 0x517cc1b7) >>> 0) || 7777;
     const hostTouch = Boolean(this.state.hostTouchActive);
-    const guestTouch = Boolean(this.state.guestTouchActive);
+    const guestTouch = this.state.slots.some((sl) => sl.kind === 'human' && sl.touchActive);
+    const playerCount = this.getActiveMatchPlayerCount();
     const authoritativeViewport = resolveOnlineArenaViewport(hostTouch, guestTouch);
-    const authoritativeGrid = this.buildAuthoritativeRoundGrid(this.state.mapMode, 1, matchSeed);
+    const authoritativeGrid = this.buildAuthoritativeRoundGrid(this.state.mapMode, 1, matchSeed, playerCount);
 
     const config: OnlineMatchConfig = {
       matchSeed,
@@ -1005,6 +1406,7 @@ export class PeerMultiplayerManager {
       guestColorId: this.state.guestColorId,
       hostSkinId: this.state.hostSkinId,
       guestSkinId: this.state.guestSkinId,
+      slots: this.state.slots.map((sl) => ({ ...sl })),
       skinStatsEnabled: this.state.skinStatsEnabled,
       mapMode: this.state.mapMode,
       battleMode: this.state.battleMode,
@@ -1044,6 +1446,13 @@ export class PeerMultiplayerManager {
 
   // --- Match Runtime Data Methods ---
 
+  private findHostGuestBySlot(slotIndex: PlayerIndex): HostGuestRecord | undefined {
+    for (const guest of this.hostGuests.values()) {
+      if (guest.slotIndex === slotIndex) return guest;
+    }
+    return undefined;
+  }
+
   sendGuestInput(input: {
     forward: boolean;
     backward: boolean;
@@ -1053,26 +1462,38 @@ export class PeerMultiplayerManager {
     firePressCount: number;
   }): void {
     if (this.state.role !== 'guest' || !this.state.connected) return;
-    this.sendRaw({
+    this.sendFastRaw({
       t: 'guest_input',
+      slotIndex: this.state.localSlotIndex || 1,
       seq: ++this.guestSeq,
       ...input,
     });
   }
 
-  readGuestInputOnHost(): PlayerInputState {
+  readGuestInputOnHost(slotIndex: PlayerIndex = 1): PlayerInputState {
+    const guest = this.findHostGuestBySlot(slotIndex);
+    const inp = guest ? guest.latestInput : this.latestGuestInput;
+    const pendingFire = guest ? guest.firePendingCount : this.guestFirePendingCount;
     return {
-      forward: this.latestGuestInput.forward,
-      backward: this.latestGuestInput.backward,
-      left: this.latestGuestInput.left,
-      right: this.latestGuestInput.right,
-      firePressed: this.guestFirePendingCount > 0,
-      fireHeld: this.latestGuestInput.fireHeld,
-      fireBufferedUntil: this.guestFirePendingCount > 0 ? 999999 : -1,
+      forward: inp.forward,
+      backward: inp.backward,
+      left: inp.left,
+      right: inp.right,
+      firePressed: pendingFire > 0,
+      fireHeld: inp.fireHeld,
+      fireBufferedUntil: pendingFire > 0 ? 999999 : -1,
     };
   }
 
-  consumeGuestBufferedFireOnHost(): boolean {
+  consumeGuestBufferedFireOnHost(slotIndex: PlayerIndex = 1): boolean {
+    const guest = this.findHostGuestBySlot(slotIndex);
+    if (guest) {
+      if (guest.firePendingCount > 0) {
+        guest.firePendingCount--;
+        return true;
+      }
+      return false;
+    }
     if (this.guestFirePendingCount > 0) {
       this.guestFirePendingCount--;
       return true;
@@ -1081,8 +1502,8 @@ export class PeerMultiplayerManager {
   }
 
   sendWorldSnapshot(payload: Omit<WorldSnapshotPacket, 't' | 'seq'>): void {
-    if (this.state.role !== 'host' || !this.state.connected) return;
-    this.sendRaw({
+    if (this.state.role !== 'host' || this.hostGuests.size === 0) return;
+    this.sendFastRaw({
       t: 'world_snapshot',
       seq: ++this.snapshotSeq,
       ...payload,
@@ -1122,22 +1543,34 @@ export class PeerMultiplayerManager {
     return copy;
   }
 
-  private handlePacket(pkt: PeerPacket): void {
+  private handlePacket(pkt: PeerPacket, senderPeerKey?: string): void {
     switch (pkt.t) {
       case 'ping':
-        this.sendRaw({ t: 'pong', ts: pkt.ts });
+        this.sendRaw({ t: 'pong', ts: pkt.ts }, senderPeerKey);
         return;
 
       case 'pong': {
         const rtt = Math.max(1, Math.round(performance.now() - pkt.ts));
         this.state.pingMs =
           this.state.pingMs > 0 ? Math.round(this.state.pingMs * 0.65 + rtt * 0.35) : rtt;
+        if (senderPeerKey) {
+          const guest = this.hostGuests.get(senderPeerKey);
+          if (guest && this.state.slots[guest.slotIndex]) {
+            this.state.slots[guest.slotIndex].pingMs = rtt;
+          }
+        }
         this.emitLobbyChange();
         return;
       }
 
       case 'lobby_state':
         if (this.state.role === 'guest') {
+          if (pkt.assignedSlot && pkt.assignedSlot >= 1 && pkt.assignedSlot <= 3) {
+            this.state.localSlotIndex = pkt.assignedSlot;
+          }
+          if (Array.isArray(pkt.slots) && pkt.slots.length === 4) {
+            this.state.slots = pkt.slots.map((sl) => ({ ...sl }));
+          }
           this.state.hostColorId = pkt.hostColorId;
           this.state.guestColorId = pkt.guestColorId;
           if (pkt.hostSkinId && isValidTankSkinId(pkt.hostSkinId)) {
@@ -1149,7 +1582,10 @@ export class PeerMultiplayerManager {
           if (typeof pkt.skinStatsEnabled === 'boolean') {
             this.state.skinStatsEnabled = pkt.skinStatsEnabled;
           }
-          this.state.guestReady = pkt.guestReady;
+          this.state.guestReady =
+            this.state.localSlotIndex > 0 && this.state.slots[this.state.localSlotIndex]
+              ? this.state.slots[this.state.localSlotIndex].ready
+              : pkt.guestReady;
           this.state.hostTouchActive = pkt.hostTouchActive;
           if (typeof pkt.guestTouchActive === 'boolean') {
             this.state.guestTouchActive = pkt.guestTouchActive;
@@ -1181,20 +1617,35 @@ export class PeerMultiplayerManager {
 
       case 'guest_lobby_update':
         if (this.state.role === 'host') {
-          if (pkt.preferredColorId && pkt.preferredColorId !== this.state.hostColorId) {
-            this.state.guestColorId = pkt.preferredColorId;
-          } else if (this.state.guestColorId === this.state.hostColorId) {
-            this.state.guestColorId =
-              TANK_PALETTES.find((p) => p.id !== this.state.hostColorId)?.id ?? 'green';
+          const guest = senderPeerKey ? this.hostGuests.get(senderPeerKey) : undefined;
+          const slotIdx = guest?.slotIndex ?? pkt.slotIndex ?? 1;
+          const slot = this.state.slots[slotIdx];
+          if (slot) {
+            const usedByOthers = new Set(
+              this.state.slots
+                .filter((sl) => sl.index !== slotIdx && sl.kind !== 'empty')
+                .map((sl) => sl.colorId),
+            );
+            if (pkt.preferredColorId && !usedByOthers.has(pkt.preferredColorId)) {
+              slot.colorId = pkt.preferredColorId;
+            } else if (usedByOthers.has(slot.colorId)) {
+              slot.colorId = TANK_PALETTES.find((p) => !usedByOthers.has(p.id))?.id ?? 'green';
+            }
+            if (pkt.preferredSkinId && isValidTankSkinId(pkt.preferredSkinId)) {
+              slot.skinId = pkt.preferredSkinId;
+            }
+            slot.ready = pkt.ready;
+            slot.touchActive = pkt.guestTouchActive;
           }
-          if (pkt.preferredSkinId && isValidTankSkinId(pkt.preferredSkinId)) {
-            this.state.guestSkinId = pkt.preferredSkinId;
+          if (slotIdx === 1 && slot) {
+            this.state.guestColorId = slot.colorId;
+            this.state.guestSkinId = slot.skinId;
+            this.state.guestReady = slot.ready;
+            this.state.guestTouchActive = slot.touchActive;
           }
-          this.state.guestReady = pkt.ready;
-          this.state.guestTouchActive = pkt.guestTouchActive;
-          this.state.statusMessage = pkt.ready
-            ? 'Khách đã SẴN SÀNG! Bấm "BẮT ĐẦU ĐẤU 1VS1" ngay!'
-            : 'Đối thủ đang chọn màu xe… Chờ Khách bấm SẴN SÀNG.';
+          this.state.statusMessage = this.canHostStartMatch()
+            ? `Đủ ${this.getActiveMatchPlayerCount()} xe sẵn sàng! Bấm BẮT ĐẦU ĐẤU ngay!`
+            : 'Đang chờ các Khách bấm SẴN SÀNG (hoặc thêm Bot AI)…';
           this.broadcastHostLobbyState();
           this.emitLobbyChange();
         }
@@ -1218,18 +1669,37 @@ export class PeerMultiplayerManager {
 
       case 'guest_input':
         if (this.state.role === 'host') {
-          this.latestGuestInput = {
-            forward: pkt.forward,
-            backward: pkt.backward,
-            left: pkt.left,
-            right: pkt.right,
-            fireHeld: pkt.fireHeld,
-            firePressCount: pkt.firePressCount,
-          };
-          if (pkt.firePressCount > this.lastConsumedGuestFireCount) {
-            const delta = Math.min(4, pkt.firePressCount - this.lastConsumedGuestFireCount);
-            this.guestFirePendingCount = Math.min(4, this.guestFirePendingCount + delta);
-            this.lastConsumedGuestFireCount = pkt.firePressCount;
+          const guest = senderPeerKey
+            ? this.hostGuests.get(senderPeerKey)
+            : this.findHostGuestBySlot(pkt.slotIndex ?? 1);
+          if (guest) {
+            guest.latestInput = {
+              forward: pkt.forward,
+              backward: pkt.backward,
+              left: pkt.left,
+              right: pkt.right,
+              fireHeld: pkt.fireHeld,
+              firePressCount: pkt.firePressCount,
+            };
+            if (pkt.firePressCount > guest.lastConsumedFireCount) {
+              const delta = Math.min(4, pkt.firePressCount - guest.lastConsumedFireCount);
+              guest.firePendingCount = Math.min(4, guest.firePendingCount + delta);
+              guest.lastConsumedFireCount = pkt.firePressCount;
+            }
+          } else {
+            this.latestGuestInput = {
+              forward: pkt.forward,
+              backward: pkt.backward,
+              left: pkt.left,
+              right: pkt.right,
+              fireHeld: pkt.fireHeld,
+              firePressCount: pkt.firePressCount,
+            };
+            if (pkt.firePressCount > this.lastConsumedGuestFireCount) {
+              const delta = Math.min(4, pkt.firePressCount - this.lastConsumedGuestFireCount);
+              this.guestFirePendingCount = Math.min(4, this.guestFirePendingCount + delta);
+              this.lastConsumedGuestFireCount = pkt.firePressCount;
+            }
           }
         }
         return;
@@ -1254,9 +1724,54 @@ export class PeerMultiplayerManager {
         return;
 
       case 'peer_bye':
-        this.handleRemoteDisconnect();
+        if (this.state.role === 'host' && senderPeerKey) {
+          this.handleHostGuestDisconnected(senderPeerKey);
+        } else {
+          this.handleRemoteDisconnect();
+        }
         return;
     }
+  }
+
+  private handleHostGuestDisconnected(peerKey: string): void {
+    const guest = this.hostGuests.get(peerKey);
+    if (!guest) return;
+    this.hostGuests.delete(peerKey);
+    try {
+      guest.conn?.close();
+      guest.fastConn?.close();
+    } catch {
+      // Ignore
+    }
+    const slot = this.state.slots[guest.slotIndex];
+    if (slot) {
+      slot.kind = 'empty';
+      slot.connected = false;
+      slot.ready = false;
+      slot.pingMs = 0;
+    }
+    if (guest.slotIndex === 1) {
+      this.state.guestReady = false;
+    }
+
+    const remainingHumans = this.hostGuests.size;
+    const wasInMatch = this.state.status === 'in_match';
+    this.state.connected = remainingHumans > 0;
+    if (wasInMatch && remainingHumans === 0 && !this.state.slots.some((sl) => sl.kind === 'ai')) {
+      this.peerDisconnectedDuringMatch = true;
+      this.state.status = 'error';
+      this.state.statusMessage = 'Tất cả đối thủ đã ngắt kết nối khỏi trận đấu Online.';
+    } else if (!wasInMatch) {
+      if (remainingHumans === 0) {
+        this.state.transport = 'none';
+        this.state.status = 'waiting_guest';
+        this.state.statusMessage = `Người chơi XE ${guest.slotIndex + 1} đã rời phòng. Đang chờ người mới hoặc thêm Bot AI…`;
+      } else {
+        this.state.statusMessage = `XE ${guest.slotIndex + 1} đã rời phòng (${remainingHumans + 1}/4 người).`;
+        this.broadcastHostLobbyState();
+      }
+    }
+    this.emitLobbyChange();
   }
 
   private handleRemoteDisconnect(): void {
@@ -1293,7 +1808,9 @@ export class PeerMultiplayerManager {
 
     try {
       if (this.state.connected) {
-        if (this.state.transport === 'webrtc' && this.conn?.open) {
+        if (this.state.role === 'host') {
+          this.sendRaw({ t: 'peer_bye' });
+        } else if (this.state.transport === 'webrtc' && this.conn?.open) {
           this.conn.send({ t: 'peer_bye' });
         } else if (this.state.transport === 'broadcast' && this.bc && this.bcPeerId) {
           this.bc.postMessage({
@@ -1308,12 +1825,24 @@ export class PeerMultiplayerManager {
       // Ignore teardown errors
     }
 
+    for (const guest of this.hostGuests.values()) {
+      try {
+        guest.conn?.close();
+        guest.fastConn?.close();
+      } catch {
+        // Ignore
+      }
+    }
+    this.hostGuests.clear();
+
     try {
       this.conn?.close();
+      this.fastConn?.close();
     } catch {
       // Ignore
     }
     this.conn = null;
+    this.fastConn = null;
 
     try {
       this.peer?.destroy();

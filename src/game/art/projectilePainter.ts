@@ -37,18 +37,34 @@ export function createGatlingBulletTexture(
 ): void {
   const { canvas, ctx } = makeCanvas(size, size);
   const c = size / 2;
-  const r = size * 0.34;
+  const rx = size * 0.42;
+  const ry = size * 0.24;
+
+  // Sleek brass-tipped tracer slug
   ctx.beginPath();
-  ctx.arc(c, c, r, 0, Math.PI * 2);
-  const grad = ctx.createRadialGradient(c - 1, c - 1, 0.5, c, c, r);
-  grad.addColorStop(0, '#FFF59D');
-  grad.addColorStop(0.5, '#FB8C00');
-  grad.addColorStop(1, '#263238');
+  ctx.moveTo(c + rx, c);
+  ctx.quadraticCurveTo(c + rx * 0.35, c - ry, c - rx * 0.75, c - ry * 0.85);
+  ctx.lineTo(c - rx * 0.9, c);
+  ctx.lineTo(c - rx * 0.75, c + ry * 0.85);
+  ctx.quadraticCurveTo(c + rx * 0.35, c + ry, c + rx, c);
+  ctx.closePath();
+
+  const grad = ctx.createLinearGradient(c - rx, c, c + rx, c);
+  grad.addColorStop(0, '#FF6D00');
+  grad.addColorStop(0.55, '#FFD54F');
+  grad.addColorStop(1, '#FFFFFF');
   ctx.fillStyle = grad;
   ctx.fill();
   ctx.lineWidth = 1.3;
   ctx.strokeStyle = '#111215';
   ctx.stroke();
+
+  // Bright tracer core
+  ctx.beginPath();
+  ctx.ellipse(c + rx * 0.15, c, rx * 0.32, ry * 0.38, 0, 0, Math.PI * 2);
+  ctx.fillStyle = '#FFFDE7';
+  ctx.fill();
+
   tex.addCanvas(key, canvas);
 }
 
@@ -59,18 +75,31 @@ export function createScatterPelletTexture(
 ): void {
   const { canvas, ctx } = makeCanvas(size, size);
   const c = size / 2;
-  const r = size * 0.35;
+  const r = size * 0.39;
+
+  // Crisp cyan-plasma flechette diamond
   ctx.beginPath();
-  ctx.arc(c, c, r, 0, Math.PI * 2);
-  const grad = ctx.createRadialGradient(c - 1, c - 1, 0.5, c, c, r);
+  ctx.moveTo(c + r, c);
+  ctx.lineTo(c - r * 0.25, c - r * 0.72);
+  ctx.lineTo(c - r * 0.88, c);
+  ctx.lineTo(c - r * 0.25, c + r * 0.72);
+  ctx.closePath();
+
+  const grad = ctx.createRadialGradient(c, c, 0.5, c, c, r);
   grad.addColorStop(0, '#FFFFFF');
   grad.addColorStop(0.45, '#40C4FF');
-  grad.addColorStop(1, '#1565C0');
+  grad.addColorStop(1, '#0277BD');
   ctx.fillStyle = grad;
   ctx.fill();
   ctx.lineWidth = 1.3;
   ctx.strokeStyle = '#0D1B2A';
   ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(c + r * 0.1, c, r * 0.28, 0, Math.PI * 2);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fill();
+
   tex.addCanvas(key, canvas);
 }
 
@@ -409,6 +438,15 @@ export function createCryoOrbTexture(
   const c = size / 2;
   const outerR = size * 0.46;
   const innerR = size * 0.24;
+
+  // Soft outer cryo mist ring
+  const mist = ctx.createRadialGradient(c, c, innerR * 0.5, c, c, outerR);
+  mist.addColorStop(0, 'rgba(132, 255, 255, 0.55)');
+  mist.addColorStop(1, 'rgba(0, 131, 143, 0)');
+  ctx.fillStyle = mist;
+  ctx.beginPath();
+  ctx.arc(c, c, outerR, 0, Math.PI * 2);
+  ctx.fill();
 
   ctx.beginPath();
   for (let i = 0; i < 8; i++) {

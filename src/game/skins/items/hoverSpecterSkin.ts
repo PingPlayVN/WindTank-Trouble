@@ -12,7 +12,7 @@ export const HOVER_SPECTER_SKIN: TankSkinModule = {
     rarityLabel: 'PHẢN TRỌNG LỰC',
     rarityColor: 0x00897b,
     rarityHex: '#00897B',
-    priceXu: 200000,
+    priceXu: 420000,
     tagline: 'Chiến xa đệm từ lơ lửng không bánh xích — lùi nhanh ngang tiến, lướt êm qua băng.',
     pros: ['Tốc độ đi lùi siêu tốc (+35%, ngang đi tiến)', 'Xoay tại chỗ +30%, kháng trơn băng 50%'],
     cons: ['Thân bè hơn +6%, máu Giáp -15%', 'Độ giật lùi khi bắn mạnh hơn +35%'],

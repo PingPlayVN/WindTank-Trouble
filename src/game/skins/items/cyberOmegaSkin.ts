@@ -11,7 +11,7 @@ export const CYBER_OMEGA_SKIN: TankSkinModule = {
     rarityLabel: 'HUYỀN THOẠI',
     rarityColor: 0x8e24aa,
     rarityHex: '#8E24AA',
-    priceXu: 500000,
+    priceXu: 1450000,
     tagline: 'Tuyệt tác công nghệ lượng tử — lõi tinh thể xoay kép và dải lụa ánh sáng Neon rực rỡ.',
     pros: ['Thân gọn -10%, tốc độ xe +10%, đạn bay +12%', 'Hào quang Lượng Tử & dải lụa sáng Neon độc quyền'],
     cons: ['Băng đạn giới hạn 7 viên (đòi hỏi bắn chuẩn)', 'Máu chế độ Giáp -20% (kỹ năng cao)'],

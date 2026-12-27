@@ -12,7 +12,7 @@ export const TITAN_HEAVY_SKIN: TankSkinModule = {
     rarityLabel: 'HẠNG NẶNG',
     rarityColor: 0x6d4c41,
     rarityHex: '#6D4C41',
-    priceXu: 55000,
+    priceXu: 75000,
     tagline: 'Pháo đài di động bọc giáp phản ứng nổ kèm lưỡi ủi thép siêu trường.',
     pros: ['Máu chế độ Giáp +45%, kháng văng nổ +60%', 'Đạn pháo to hơn +25% (dễ bắn trúng địch)'],
     cons: ['Thân xe to hơn +18% (dễ bị ngắm bắn)', 'Tốc độ chạy -16%, xoay thân -15%'],

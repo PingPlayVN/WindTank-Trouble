@@ -3,8 +3,10 @@ import { ARACHNID_BARRAGE_SKIN } from './items/arachnidBarrageSkin';
 import { CLASSIC_SKIN } from './items/classicSkin';
 import { CYBER_OMEGA_SKIN } from './items/cyberOmegaSkin';
 import { FALCON_SNIPER_SKIN } from './items/falconSniperSkin';
+import { FROST_VALKYRIE_SKIN } from './items/frostValkyrieSkin';
 import { HOVER_SPECTER_SKIN } from './items/hoverSpecterSkin';
 import { MAGMA_DRAKE_SKIN } from './items/magmaDrakeSkin';
+import { SOLAR_PHARAOH_SKIN } from './items/solarPharaohSkin';
 import { TITAN_HEAVY_SKIN } from './items/titanHeavySkin';
 import { VIPER_SCOUT_SKIN } from './items/viperScoutSkin';
 import {
@@ -23,6 +25,8 @@ export const TANK_SKIN_MODULES: readonly TankSkinModule[] = [
   HOVER_SPECTER_SKIN,
   MAGMA_DRAKE_SKIN,
   CYBER_OMEGA_SKIN,
+  FROST_VALKYRIE_SKIN,
+  SOLAR_PHARAOH_SKIN,
 ];
 
 export const TANK_SKIN_DESCRIPTORS: readonly TankSkinDescriptor[] = TANK_SKIN_MODULES.map(
@@ -40,6 +44,8 @@ const MODULE_MAP: Record<TankSkinId, TankSkinModule> = {
   hover_specter: HOVER_SPECTER_SKIN,
   magma_drake: MAGMA_DRAKE_SKIN,
   cyber_omega: CYBER_OMEGA_SKIN,
+  frost_valkyrie: FROST_VALKYRIE_SKIN,
+  solar_pharaoh: SOLAR_PHARAOH_SKIN,
 };
 
 export function isValidTankSkinId(id: unknown): id is TankSkinId {

@@ -153,7 +153,7 @@ export class OnlineLobbyScene extends Phaser.Scene {
       .setOrigin(1, 0.5);
 
     this.statusText = this.add
-      .text(DESIGN_WIDTH / 2, 646, '', {
+      .text(DESIGN_WIDTH / 2, 654, '', {
         fontFamily: "'Segoe UI', 'Inter', sans-serif",
         fontSize: '14.5px',
         fontStyle: '800',
@@ -303,16 +303,16 @@ export class OnlineLobbyScene extends Phaser.Scene {
     this.roomPanelContainer.removeAll(true);
     this.previewSprites = [];
 
-    // Left Control Card (`x = 340, y = 392`) — Room Code / Invite or Join Code Input
-    this.buildRoomControlCard(340, 392, st);
+    // Left Control Card (`x = 285, y = 382`) — Room Code / Invite or Join Code Input
+    this.buildRoomControlCard(285, 382, st);
 
-    // Right Arena & Versus Card (`x = 875, y = 392`) — XE 1 (Chủ Phòng) vs XE 2 (Khách) + Rules + Start/Ready
-    this.buildVersusAndRulesCard(860, 392, st);
+    // Right Arena & Versus Card (`x = 875, y = 382`) — 4-Player Slots (XE 1..4) + Rules + Start/Ready
+    this.buildVersusAndRulesCard(875, 382, st);
   }
 
   private buildRoomControlCard(cx: number, cy: number, st: LobbySharedState): void {
-    const w = 470;
-    const h = 446;
+    const w = 430;
+    const h = 472;
     const card = this.add.graphics();
     card.fillStyle(0x1d1f22, 0.12);
     card.fillRoundedRect(cx - w / 2 + 4, cy - h / 2 + 6, w, h, 14);
@@ -324,7 +324,7 @@ export class OnlineLobbyScene extends Phaser.Scene {
 
     if (this.modeTab === 'host') {
       const title = this.add
-        .text(cx, cy - h / 2 + 34, 'MÃ PHÒNG CỦA BẠN (1 VS 1)', {
+        .text(cx, cy - h / 2 + 34, 'MÃ PHÒNG CỦA BẠN (2–4 XE)', {
           fontFamily: "'Segoe UI', 'Inter', sans-serif",
           fontSize: '17px',
           fontStyle: '900',
@@ -595,8 +595,8 @@ export class OnlineLobbyScene extends Phaser.Scene {
   }
 
   private buildVersusAndRulesCard(cx: number, cy: number, st: LobbySharedState): void {
-    const w = 532;
-    const h = 468;
+    const w = 684;
+    const h = 492;
     const card = this.add.graphics();
     card.fillStyle(0x1d1f22, 0.12);
     card.fillRoundedRect(cx - w / 2 + 4, cy - h / 2 + 6, w, h, 14);
@@ -606,19 +606,12 @@ export class OnlineLobbyScene extends Phaser.Scene {
     card.strokeRoundedRect(cx - w / 2, cy - h / 2, w, h, 14);
     this.roomPanelContainer.add(card);
 
-    // Host Slot (`XE 1`) vs Guest Slot (`XE 2`)
-    this.buildPlayerSlotBox(cx - 136, cy - 122, 'host', st);
-    this.buildPlayerSlotBox(cx + 136, cy - 122, 'guest', st);
-
-    const vsTxt = this.add
-      .text(cx, cy - 124, 'VS', {
-        fontFamily: "'Segoe UI', 'Inter', sans-serif",
-        fontSize: '25px',
-        fontStyle: '900',
-        color: UI_COLORS.dangerRedHex,
-      })
-      .setOrigin(0.5, 0.5);
-    this.roomPanelContainer.add(vsTxt);
+    // 4-Player Online + AI Bot Fill Slots (`XE 1..XE 4`) — enlarged & spacious
+    const slotSpacing = 162;
+    const startSlotX = cx - slotSpacing * 1.5;
+    for (let i = 0; i < 4; i++) {
+      this.buildPlayerSlotBox(startSlotX + i * slotSpacing, cy - 128, i as 0 | 1 | 2 | 3, st);
+    }
 
     const mapDesc = MAP_MODES.find((m) => m.id === st.mapMode) ?? MAP_MODES[0];
     const activeBattleMode = st.battleMode ?? 'classic';
@@ -777,25 +770,26 @@ export class OnlineLobbyScene extends Phaser.Scene {
         },
       });
 
-      const canStart = st.connected && st.guestReady;
+      const canStart = peerMultiplayer.canHostStartMatch();
+      const activeCount = peerMultiplayer.getActiveMatchPlayerCount();
       const startMatchBtn = createArcadeButton(this, {
         x: cx + 110,
         y: cy + 162,
         width: 252,
         height: 50,
         lipHeight: 4.5,
-        label: canStart ? 'BẮT ĐẦU ĐẤU 1VS1 →' : st.connected ? 'CHỜ KHÁCH SẴN SÀNG…' : 'ĐANG CHỜ ĐỐI THỦ…',
-        fontSize: 15.5,
+        label: canStart
+          ? `BẮT ĐẦU ĐẤU (${activeCount} XE) →`
+          : st.connected
+            ? 'CHỜ KHÁCH SẴN SÀNG…'
+            : 'CHỜ ĐỐI THỦ HOẶC THÊM BOT…',
+        fontSize: 14.5,
         fillColor: canStart ? 0x43a047 : 0xb0bec5,
         hoverColor: canStart ? 0x4caf50 : 0xb0bec5,
         textColor: '#FFFFFF',
         onClick: () => {
-          if (!st.connected) {
-            this.showToast('Chưa có đối thủ kết nối vào phòng!');
-            return;
-          }
-          if (!st.guestReady) {
-            this.showToast('Hãy chờ Khách bấm nút SẴN SÀNG trước khi bắt đầu!');
+          if (!canStart) {
+            this.showToast('Cần ít nhất 2 xe (Khách sẵn sàng hoặc thêm Bot AI) để bắt đầu!');
             return;
           }
           peerMultiplayer.hostStartMatch();
@@ -838,7 +832,7 @@ export class OnlineLobbyScene extends Phaser.Scene {
         `${formatWinningScoreLabel(st.winningScore, true)}  •  ${formatCrateSpawnIntervalLabel(
           st.powerUpSpawnIntervalSec,
           true,
-        )}  •  KỸ NĂNG: ${st.enabledSkills.length}/15`;
+        )}  •  KỸ NĂNG: ${st.enabledSkills.length}/${ALL_SKILL_IDS.length}`;
 
       const rulesSummaryTxt = this.add
         .text(cx, cy + 72, guestSubCopy, {
@@ -886,28 +880,41 @@ export class OnlineLobbyScene extends Phaser.Scene {
   private buildPlayerSlotBox(
     sx: number,
     sy: number,
-    slot: 'host' | 'guest',
+    slotIndex: 0 | 1 | 2 | 3,
     st: LobbySharedState,
   ): void {
-    const bw = 204;
-    const bh = 194;
-    const isHostSlot = slot === 'host';
-    const joined = isHostSlot ? st.role === 'host' || st.connected : st.connected;
-    const colorId = isHostSlot ? st.hostColorId : st.guestColorId;
+    const bw = 152;
+    const bh = 208;
+    const slotState = st.slots[slotIndex];
+    const isHostSlot = slotIndex === 0;
+    const isHuman = isHostSlot
+      ? st.role === 'host' || st.connected
+      : slotState?.kind === 'human' && (slotState.connected || st.connected);
+    const isAI = !isHostSlot && slotState?.kind === 'ai';
+    const occupied = isHuman || isAI;
+    const colorId =
+      slotState?.colorId ?? (isHostSlot ? st.hostColorId : st.guestColorId);
     const pal = getPaletteById(colorId);
 
     const g = this.add.graphics();
-    g.fillStyle(joined ? 0xffffff : 0xedeff2, 1);
+    g.fillStyle(occupied ? 0xffffff : 0xedeff2, 1);
     g.fillRoundedRect(sx - bw / 2, sy - bh / 2, bw, bh, 12);
-    g.fillStyle(joined ? pal.primary : 0x90a4ae, 1);
-    g.fillRoundedRect(sx - bw / 2, sy - bh / 2, bw, 36, { tl: 12, tr: 12, bl: 0, br: 0 });
+    g.fillStyle(occupied ? pal.primary : 0x90a4ae, 1);
+    g.fillRoundedRect(sx - bw / 2, sy - bh / 2, bw, 34, { tl: 12, tr: 12, bl: 0, br: 0 });
     g.lineStyle(2.4, UI_COLORS.inkDark, 1);
     g.strokeRoundedRect(sx - bw / 2, sy - bh / 2, bw, bh, 12);
 
+    const titleCopy = isHostSlot
+      ? 'XE 1 • HOST'
+      : isAI
+        ? `XE ${slotIndex + 1} • BOT`
+        : isHuman
+          ? `XE ${slotIndex + 1} • KHÁCH`
+          : `XE ${slotIndex + 1}`;
     const hdr = this.add
-      .text(sx, sy - bh / 2 + 18, isHostSlot ? 'XE 1 • CHỦ PHÒNG' : 'XE 2 • KHÁCH', {
+      .text(sx, sy - bh / 2 + 17, titleCopy, {
         fontFamily: "'Segoe UI', 'Inter', sans-serif",
-        fontSize: '13px',
+        fontSize: '12.5px',
         fontStyle: '900',
         color: '#FFFFFF',
       })
@@ -915,44 +922,47 @@ export class OnlineLobbyScene extends Phaser.Scene {
 
     this.roomPanelContainer.add([g, hdr]);
 
-    if (joined) {
-      const slotSkinId = isHostSlot ? st.hostSkinId : st.guestSkinId;
+    if (occupied) {
+      const slotSkinId =
+        slotState?.skinId ?? (isHostSlot ? st.hostSkinId : st.guestSkinId);
       const skinDesc = getTankSkinDescriptor(slotSkinId);
       const texKey = AssetFactory.ensureTankTexture(this, pal.id, slotSkinId, null, 0, false);
 
       const ring = this.add
-        .circle(sx, sy - 24, 29, 0xf3f4f6, 1)
-        .setStrokeStyle(2, pal.primary, 0.7);
+        .circle(sx, sy - 28, 28, 0xf3f4f6, 1)
+        .setStrokeStyle(2.2, pal.primary, 0.75);
       const sp = this.add
-        .image(sx, sy - 24, texKey)
+        .image(sx, sy - 28, texKey)
         .setScale(0.95)
         .setRotation(isHostSlot ? -Math.PI / 4 : (Math.PI * 3) / 4);
       this.previewSprites.push(sp);
+      this.roomPanelContainer.add([ring, sp]);
 
-      const canChangeMyColor =
+      const isMyLocalSlot =
         (isHostSlot && this.modeTab === 'host') ||
-        (!isHostSlot && this.modeTab === 'join' && st.connected);
+        (!isHostSlot && this.modeTab === 'join' && st.connected && st.localSlotIndex === slotIndex);
 
-      if (canChangeMyColor) {
+      if (isMyLocalSlot) {
+        const slotTag: 'host' | 'guest' = isHostSlot ? 'host' : 'guest';
         const colBtn = createArcadeButton(this, {
           x: sx,
-          y: sy + 22,
-          width: 176,
+          y: sy + 20,
+          width: 136,
           height: 26,
           lipHeight: 2,
-          label: `◀ MÀU: ${pal.name.toUpperCase()} ▶`,
-          fontSize: 11,
+          label: `◀ ${pal.name.toUpperCase()} ▶`,
+          fontSize: 10.5,
           fillColor: UI_COLORS.cardAltBg,
-          onClick: () => peerMultiplayer.cycleLobbyTankColor(slot),
+          onClick: () => peerMultiplayer.cycleLobbyTankColor(slotTag),
         });
         const skinBtn = createArcadeButton(this, {
           x: sx,
-          y: sy + 52,
-          width: 176,
+          y: sy + 50,
+          width: 136,
           height: 26,
           lipHeight: 2,
-          label: `🛡️ SKIN: ${skinDesc.shortName.toUpperCase()}`,
-          fontSize: 11,
+          label: `🛡️ ${skinDesc.shortName.toUpperCase()}`,
+          fontSize: 10.5,
           fillColor: 0xfff8e1,
           hoverColor: 0xffecb3,
           textColor: '#E65100',
@@ -970,45 +980,105 @@ export class OnlineLobbyScene extends Phaser.Scene {
           },
         });
         this.roomPanelContainer.add([colBtn.container, skinBtn.container]);
+      } else if (isAI && this.modeTab === 'host') {
+        const diffLabels: Record<string, string> = {
+          easy: 'AI: DỄ',
+          normal: 'AI: THƯỜNG',
+          hard: 'AI: KHÓ',
+          super_hard: 'AI: S.KHÓ',
+        };
+        const diffBtn = createArcadeButton(this, {
+          x: sx,
+          y: sy + 20,
+          width: 136,
+          height: 26,
+          lipHeight: 2,
+          label: diffLabels[slotState?.aiDifficulty ?? 'normal'] ?? 'AI: THƯỜNG',
+          fontSize: 10.5,
+          fillColor: 0xe3f2fd,
+          hoverColor: 0xbbdefb,
+          textColor: '#0D47A1',
+          onClick: () => peerMultiplayer.cycleSlotAIDifficulty(slotIndex as 1 | 2 | 3),
+        });
+        const removeBotBtn = createArcadeButton(this, {
+          x: sx,
+          y: sy + 50,
+          width: 136,
+          height: 26,
+          lipHeight: 2,
+          label: '✕ TẮT BOT',
+          fontSize: 10.5,
+          fillColor: 0xffebee,
+          hoverColor: 0xffcdd2,
+          textColor: '#C62828',
+          onClick: () => peerMultiplayer.toggleSlotAI(slotIndex as 1 | 2 | 3),
+        });
+        this.roomPanelContainer.add([diffBtn.container, removeBotBtn.container]);
       } else {
         const colLbl = this.add
-          .text(sx, sy + 36, `${pal.name.toUpperCase()} • ${skinDesc.shortName.toUpperCase()}`, {
+          .text(sx, sy + 35, `${pal.name.toUpperCase()}\n${skinDesc.shortName.toUpperCase()}`, {
             fontFamily: "'Segoe UI', 'Inter', sans-serif",
-            fontSize: '11.5px',
+            fontSize: '11px',
             fontStyle: '800',
             color: pal.primaryHex,
+            align: 'center',
+            lineSpacing: 4,
           })
           .setOrigin(0.5, 0.5);
         this.roomPanelContainer.add(colLbl);
       }
 
+      const ready = Boolean(slotState?.ready);
       const badgeCopy = isHostSlot
         ? '👑 CHỦ PHÒNG'
-        : st.guestReady
-          ? '✓ SẴN SÀNG'
-          : '⏳ ĐANG CHUẨN BỊ';
-      const badgeColor = isHostSlot ? '#0D47A1' : st.guestReady ? '#1B5E20' : '#E65100';
+        : isAI
+          ? '🤖 BOT SẴN SÀNG'
+          : ready
+            ? '✓ SẴN SÀNG'
+            : '⏳ CHUẨN BỊ';
+      const badgeColor = isHostSlot
+        ? '#0D47A1'
+        : isAI || ready
+          ? '#1B5E20'
+          : '#E65100';
       const badge = this.add
-        .text(sx, sy + 80, badgeCopy, {
+        .text(sx, sy + 82, badgeCopy, {
           fontFamily: "'Segoe UI', 'Inter', sans-serif",
-          fontSize: '11.5px',
+          fontSize: '11px',
           fontStyle: '900',
           color: badgeColor,
         })
         .setOrigin(0.5, 0.5);
-
-      this.roomPanelContainer.add([ring, sp, badge]);
+      this.roomPanelContainer.add(badge);
     } else {
       const waitLbl = this.add
-        .text(sx, sy + 12, 'ĐANG CHỜ\nBẠN BÈ VÀO…', {
+        .text(sx, sy - 14, 'ĐANG TRỐNG\n(Chờ người vào)', {
           fontFamily: "'Segoe UI', 'Inter', sans-serif",
-          fontSize: '14.5px',
-          fontStyle: '800',
+          fontSize: '11.5px',
+          fontStyle: '700',
           color: '#78909C',
           align: 'center',
+          lineSpacing: 4,
         })
         .setOrigin(0.5, 0.5);
       this.roomPanelContainer.add(waitLbl);
+
+      if (this.modeTab === 'host' && slotIndex > 0) {
+        const addBotBtn = createArcadeButton(this, {
+          x: sx,
+          y: sy + 46,
+          width: 132,
+          height: 32,
+          lipHeight: 2.5,
+          label: '+ THÊM BOT',
+          fontSize: 11.5,
+          fillColor: 0xe8f5e9,
+          hoverColor: 0xc8e6c9,
+          textColor: '#1B5E20',
+          onClick: () => peerMultiplayer.toggleSlotAI(slotIndex as 1 | 2 | 3),
+        });
+        this.roomPanelContainer.add(addBotBtn.container);
+      }
     }
   }
 

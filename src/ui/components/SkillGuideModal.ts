@@ -105,7 +105,7 @@ export class SkillGuideModal {
     panel.strokeRoundedRect(px - panelW / 2, py - panelH / 2, panelW, panelH, 16);
 
     const title = this.scene.add
-      .text(px, py - panelH / 2 + 28, '★ CẨM NANG 15 VẬT PHẨM & GIÁP SIÊU NHÂN ★', {
+      .text(px, py - panelH / 2 + 28, `★ CẨM NANG ${SKILL_DESCRIPTORS.length} VẬT PHẨM & GIÁP SIÊU NHÂN ★`, {
         fontFamily: "'Segoe UI', 'Inter', sans-serif",
         fontSize: '23px',
         fontStyle: '900',
@@ -260,7 +260,7 @@ export class SkillGuideModal {
       .text(
         cx - width / 2 + 84,
         cy - 14,
-        `THÙNG GỖ BÍ ẨN  •  XUẤT HIỆN MỖI ${POWERUP_CONFIG.spawnIntervalSec} GIÂY  •  15 KỸ NĂNG NGẪU NHIÊN`,
+        `THÙNG GỖ BÍ ẨN  •  XUẤT HIỆN MỖI ${POWERUP_CONFIG.spawnIntervalSec} GIÂY  •  ${SKILL_DESCRIPTORS.length} KỸ NĂNG NGẪU NHIÊN`,
         {
           fontFamily: "'Segoe UI', 'Inter', sans-serif",
           fontSize: '14.5px',
@@ -410,6 +410,46 @@ export class SkillGuideModal {
       ammoPreview = this.scene.add.image(previewX, top + 186, 'projectile_flame').setScale(0.85);
     } else if (desc.id === 'blackhole') {
       ammoPreview = this.scene.add.image(previewX, top + 186, 'projectile_blackhole_orb').setScale(1.0);
+    } else if (desc.id === 'cryo') {
+      ammoPreview = this.scene.add.image(previewX, top + 186, 'projectile_cryo_orb').setScale(0.98);
+    } else if (desc.id === 'barrier') {
+      const bg = this.scene.add.graphics();
+      const sy = top + 186;
+      bg.fillStyle(0x69f0ae, 1);
+      bg.fillRoundedRect(previewX - 18, sy - 6, 36, 12, 3);
+      bg.lineStyle(1.8, 0x18191b, 1);
+      bg.strokeRoundedRect(previewX - 18, sy - 6, 36, 12, 3);
+      bg.lineStyle(1.5, 0x1b5e20, 0.85);
+      bg.lineBetween(previewX - 17, sy, previewX + 17, sy);
+      bg.lineBetween(previewX - 4, sy - 6, previewX - 4, sy);
+      bg.lineBetween(previewX + 6, sy, previewX + 6, sy + 6);
+      ammoPreview = bg;
+    } else if (desc.id === 'warp') {
+      const wg = this.scene.add.graphics();
+      const sy = top + 186;
+      wg.lineStyle(3, 0xab47bc, 0.95);
+      wg.strokeCircle(previewX, sy, 11);
+      wg.lineStyle(2, 0x80d8ff, 0.95);
+      wg.strokeCircle(previewX, sy, 6.5);
+      wg.fillStyle(0xffffff, 1);
+      wg.fillCircle(previewX, sy, 2.5);
+      ammoPreview = wg;
+    } else if (desc.id === 'phantom') {
+      ammoPreview = this.scene.add
+        .image(previewX, top + 186, 'skill_emblem_phantom')
+        .setScale(0.72);
+    } else if (desc.id === 'shockwave') {
+      const sw = this.scene.add.graphics();
+      const sy = top + 186;
+      sw.lineStyle(4, 0x18191b, 0.9);
+      sw.strokeCircle(previewX, sy, 11.5);
+      sw.lineStyle(2.8, 0xff6d00, 1);
+      sw.strokeCircle(previewX, sy, 11.5);
+      sw.lineStyle(2, 0xffffff, 0.95);
+      sw.strokeCircle(previewX, sy, 6.8);
+      sw.fillStyle(0xff9100, 1);
+      sw.fillCircle(previewX, sy, 2.6);
+      ammoPreview = sw;
     } else {
       ammoPreview = this.scene.add.image(previewX, top + 186, 'projectile_missile').setScale(0.95);
     }

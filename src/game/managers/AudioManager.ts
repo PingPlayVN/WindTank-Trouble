@@ -392,6 +392,25 @@ export class AudioManager {
     this.playFilteredNoise(ctx, now + 0.1, 0.22, 1100, 'bandpass', vol * 0.55);
   }
 
+  playShockwavePulse(): void {
+    const ctx = this.ensureReady();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const vol = this.getGainScale() * 0.3;
+
+    this.playFilteredNoise(ctx, now, 0.14, 900, 'bandpass', vol * 0.7);
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(360, now);
+    osc.frequency.exponentialRampToValueAtTime(68, now + 0.26);
+    gain.gain.setValueAtTime(vol, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.29);
+  }
+
   playShieldActivate(): void {
     const ctx = this.ensureReady();
     if (!ctx) return;

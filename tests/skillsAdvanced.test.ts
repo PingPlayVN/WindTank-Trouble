@@ -40,11 +40,11 @@ import { createEmptySolidGrid, SeededRng } from '../src/game/systems/MazeSystem'
 import { computeVectorStickInput } from '../src/game/systems/TouchSim';
 import type { ProjectileKinematics, TankKinematics } from '../src/game/types/gameTypes';
 
-test('ES6 Skill Module Architecture: all 15 individual skill modules export valid descriptors and fire handlers', () => {
-  assert.equal(SKILL_DESCRIPTORS.length, 15, 'Must register all 15 skill descriptors');
-  assert.equal(ALL_SKILL_IDS.length, 15);
+test('ES6 Skill Module Architecture: all 16 individual skill modules export valid descriptors and fire handlers', () => {
+  assert.equal(SKILL_DESCRIPTORS.length, 16, 'Must register all 16 skill descriptors');
+  assert.equal(ALL_SKILL_IDS.length, 16);
   const weightSum = SKILL_DESCRIPTORS.reduce((acc, s) => acc + s.weight, 0);
-  assert.equal(weightSum, 100, 'Drop weights across 15 skill modules must sum to 100');
+  assert.equal(weightSum, 100, 'Drop weights across 16 skill modules must sum to 100');
 
   for (const id of ALL_SKILL_IDS) {
     const desc = getSkillDescriptor(id);
@@ -756,4 +756,50 @@ test('Skill balance & 20s unused skill auto-revert: Scatter 1-shot, Homing 1.5s 
   const duringWarp = stepSkillIdleTimeout(plantedWarp, 1.0);
   assert.equal(duringWarp.expired, false);
   assert.equal(duringWarp.nextState.skill, 'warp');
+});
+
+test('Shockwave Pulse reverses nearby enemy bullets & pushes rival tanks safely without clipping walls', async () => {
+  const { executeShockwavePulse } = await import('../src/game/skills/items/shockwaveSkill');
+  const caster = {
+    index: 0 as const,
+    x: 200,
+    y: 200,
+    vx: 0,
+    vy: 0,
+    angle: 0,
+    radius: 14,
+    alive: true,
+    treadPhase: 0,
+    turretRecoil: 0,
+  };
+  const rival = {
+    ...caster,
+    index: 1 as const,
+    x: 245,
+    y: 200,
+  };
+  const bullet = {
+    id: 99,
+    ownerIndex: 1 as const,
+    x: 230,
+    y: 200,
+    prevX: 230,
+    prevY: 200,
+    vx: -260,
+    vy: 0,
+    radius: 4,
+    age: 0.4,
+    maxLifetime: 6,
+    bounces: 0,
+    maxBounces: 8,
+    active: true,
+    graceTimer: 0,
+    variant: 'standard' as const,
+  };
+  const res = executeShockwavePulse(caster, 150, [bullet], [caster, rival], [], 1);
+  assert.equal(res.reflectedProjectiles.length, 1);
+  assert.equal(bullet.ownerIndex, 0, 'Shockwave must hijack reflected projectile ownership');
+  assert.ok(bullet.vx > 260, 'Shockwave must reverse bullet velocity opposite to incoming direction');
+  assert.deepEqual(res.pushedTankIndices, [1]);
+  assert.ok(rival.x > 255, 'Shockwave must push rival tank outward');
 });

@@ -12,6 +12,7 @@ import { PHANTOM_SKILL_DESCRIPTOR, firePhantomSkill } from './items/phantomSkill
 import { REAPER_SKILL_DESCRIPTOR, fireReaperSkill } from './items/reaperSkill';
 import { SCATTER_SKILL_DESCRIPTOR, fireScatterSkill } from './items/scatterSkill';
 import { SHIELD_SKILL_DESCRIPTOR, fireShieldSkill } from './items/shieldSkill';
+import { SHOCKWAVE_SKILL_DESCRIPTOR, fireShockwaveSkill } from './items/shockwaveSkill';
 import { SPIKE_SKILL_DESCRIPTOR, fireSpikeSkill } from './items/spikeSkill';
 import { WARP_SKILL_DESCRIPTOR, fireWarpSkill } from './items/warpSkill';
 import type { SkillDescriptor, SkillFireHandler } from './types';
@@ -27,6 +28,7 @@ export const SKILL_DESCRIPTORS: readonly SkillDescriptor[] = [
   BLACKHOLE_SKILL_DESCRIPTOR,
   DRILL_SKILL_DESCRIPTOR,
   SHIELD_SKILL_DESCRIPTOR,
+  SHOCKWAVE_SKILL_DESCRIPTOR,
   PHANTOM_SKILL_DESCRIPTOR,
   HOMING_SKILL_DESCRIPTOR,
   WARP_SKILL_DESCRIPTOR,
@@ -51,6 +53,7 @@ export const SKILL_FIRE_HANDLERS: Readonly<Record<SkillId, SkillFireHandler>> = 
   blackhole: fireBlackHoleSkill,
   drill: fireDrillSkill,
   shield: fireShieldSkill,
+  shockwave: fireShockwaveSkill,
   phantom: firePhantomSkill,
   homing: fireHomingSkill,
   warp: fireWarpSkill,

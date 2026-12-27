@@ -49,6 +49,7 @@ import {
   emitScatterMuzzleEffect,
   emitShieldActivateEffect,
   emitShieldDeflectEffect,
+  emitShockwavePulseEffect,
   emitSpikeDetonationEffect,
   emitTankFrozenEffect,
   emitWallDrilledEffect,
@@ -243,6 +244,15 @@ export class EffectsSystem implements EffectsRenderContext {
 
   emitShieldDeflect(worldX: number, worldY: number): void {
     emitShieldDeflectEffect(this, worldX, worldY);
+  }
+
+  emitShockwavePulse(
+    worldX: number,
+    worldY: number,
+    pulseRadius: number,
+    reflectedPoints: ReadonlyArray<{ x: number; y: number }> = [],
+  ): void {
+    emitShockwavePulseEffect(this, worldX, worldY, pulseRadius, reflectedPoints);
   }
 
   emitWallDrilled(worldX: number, worldY: number): void {

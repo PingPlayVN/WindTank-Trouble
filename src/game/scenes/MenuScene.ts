@@ -45,6 +45,7 @@ export class MenuScene extends Phaser.Scene {
   private activeSkillModal: SkillGuideModal | null = null;
   private activeGarageModal: TankGarageModal | null = null;
   private activeAccountModal: WindHubAccountModal | null = null;
+  private loginPromptContainer: Phaser.GameObjects.Container | null = null;
   private onKeyDownBound!: (e: KeyboardEvent) => void;
 
   constructor() {
@@ -99,7 +100,14 @@ export class MenuScene extends Phaser.Scene {
       fillColor: 0x1565c0,
       hoverColor: 0x1976d2,
       textColor: '#FFFFFF',
-      onClick: () => this.openAccountModal(),
+      onClick: () => {
+        const snap = skinWalletManager.getSnapshot();
+        if (!snap.authenticated && snap.online) {
+          this.showLoginEncouragementPrompt(true);
+          return;
+        }
+        this.openAccountModal();
+      },
     });
     this.accountHudBtn.container.setDepth(85);
 
@@ -116,7 +124,14 @@ export class MenuScene extends Phaser.Scene {
       fillColor: 0xffb300,
       hoverColor: 0xffca28,
       textColor: '#18191B',
-      onClick: () => this.openAccountModal(),
+      onClick: () => {
+        const snap = skinWalletManager.getSnapshot();
+        if (!snap.authenticated && snap.online) {
+          this.showLoginEncouragementPrompt(true);
+          return;
+        }
+        this.openAccountModal();
+      },
     });
     this.giftCodeHudBtn.container.setDepth(85).setVisible(false);
 
@@ -229,7 +244,14 @@ export class MenuScene extends Phaser.Scene {
       fillColor: 0xffb300,
       hoverColor: 0xffca28,
       textColor: '#18191B',
-      onClick: () => this.openGarageModal(),
+      onClick: () => {
+        const snap = skinWalletManager.getSnapshot();
+        if (!snap.authenticated && snap.online) {
+          this.showLoginEncouragementPrompt(true, () => this.openGarageModal());
+          return;
+        }
+        this.openGarageModal();
+      },
     });
 
     const codexBtn = createArcadeButton(this, {
@@ -237,7 +259,7 @@ export class MenuScene extends Phaser.Scene {
       y: 598,
       width: 228,
       height: 48,
-      label: '★ 15 KỸ NĂNG',
+      label: '★ 16 KỸ NĂNG',
       fontSize: 14.5,
       fillColor: 0xfff8e1,
       hoverColor: 0xffecb3,
@@ -305,6 +327,8 @@ export class MenuScene extends Phaser.Scene {
       26,
     );
 
+    this.maybeShowLoginEncouragementPrompt();
+
     this.onKeyDownBound = (e: KeyboardEvent) => {
       if (this.hasOpenModal() || e.repeat) return;
       if (e.code === 'Enter' || e.code === 'Space') {
@@ -344,7 +368,8 @@ export class MenuScene extends Phaser.Scene {
       this.activeModal ||
         this.activeSkillModal ||
         this.activeGarageModal ||
-        this.activeAccountModal,
+        this.activeAccountModal ||
+        this.loginPromptContainer,
     );
   }
 
@@ -618,6 +643,179 @@ export class MenuScene extends Phaser.Scene {
         this.activeAccountModal = null;
         this.refreshTankPreview(false);
       },
+    });
+  }
+
+  private maybeShowLoginEncouragementPrompt(): void {
+    const snap = skinWalletManager.getSnapshot();
+    if (snap.authenticated || !snap.online) return;
+    this.showLoginEncouragementPrompt(false);
+  }
+
+  private showLoginEncouragementPrompt(forceOpen: boolean, onSkipToTarget?: () => void): void {
+    const snap = skinWalletManager.getSnapshot();
+    if (snap.authenticated || !snap.online) return;
+    if (this.loginPromptContainer || (!forceOpen && this.hasOpenModal())) return;
+
+    const cx = DESIGN_WIDTH / 2;
+    const cy = DESIGN_HEIGHT / 2;
+    const panelW = 620;
+    const panelH = 408;
+
+    const root = this.add.container(0, 0).setDepth(240);
+    const scrim = this.add
+      .rectangle(cx, cy, DESIGN_WIDTH, DESIGN_HEIGHT, 0x0f1115, 0.65)
+      .setInteractive();
+
+    const content = this.add.container(0, 0);
+
+    // Crisp White Arcade Card matching WindTank Webgame Style
+    const card = this.add.graphics();
+    card.fillStyle(0x101216, 0.25);
+    card.fillRoundedRect(cx - panelW / 2 + 6, cy - panelH / 2 + 8, panelW, panelH, 16);
+    card.fillStyle(UI_COLORS.cardBg, 1);
+    card.fillRoundedRect(cx - panelW / 2, cy - panelH / 2, panelW, panelH, 16);
+    card.fillStyle(0x1565c0, 1);
+    card.fillRoundedRect(cx - panelW / 2, cy - panelH / 2, panelW, 64, { tl: 16, tr: 16, bl: 0, br: 0 });
+    card.lineStyle(3, UI_COLORS.inkDark, 1);
+    card.strokeRoundedRect(cx - panelW / 2, cy - panelH / 2, panelW, panelH, 16);
+    content.add(card);
+
+    const badge = this.add
+      .text(cx, cy - panelH / 2 + 20, '⚡ ĐẶC QUYỀN TÀI KHOẢN WINDHUB ⚡', {
+        fontFamily: "'Segoe UI', 'Inter', sans-serif",
+        fontSize: '11.5px',
+        fontStyle: '900',
+        color: '#FFE082',
+      })
+      .setOrigin(0.5, 0.5);
+
+    const header = this.add
+      .text(cx, cy - panelH / 2 + 44, 'ĐĂNG NHẬP ĐỂ MỞ KHÓA KHO CHIẾN XA & VÍ XU!', {
+        fontFamily: "'Segoe UI', 'Inter', sans-serif",
+        fontSize: '17.5px',
+        fontStyle: '900',
+        color: '#FFFFFF',
+      })
+      .setOrigin(0.5, 0.5);
+    content.add([badge, header]);
+
+    // 3 Featured Tank Skin Showcase Strip
+    const showcaseSkins = [
+      { skinId: 'cyber_omega' as const, colorId: 'purple', label: 'CHIẾN THẦN QUANG TỬ' },
+      { skinId: 'solar_pharaoh' as const, colorId: 'gold', label: 'THÁI DƯƠNG AI CẬP' },
+      { skinId: 'frost_valkyrie' as const, colorId: 'cyan', label: 'BĂNG GIÁP VALKYRIE' },
+    ];
+    const stripY = cy - 68;
+    showcaseSkins.forEach((item, i) => {
+      const sx = cx + (i - 1) * 184;
+      const box = this.add.graphics();
+      box.fillStyle(0xf4f6f8, 1);
+      box.fillRoundedRect(sx - 84, stripY - 46, 168, 92, 12);
+      box.lineStyle(2.2, UI_COLORS.inkDark, 0.85);
+      box.strokeRoundedRect(sx - 84, stripY - 46, 168, 92, 12);
+
+      const stage = this.add.circle(sx, stripY - 12, 28, 0x161b26, 1).setStrokeStyle(2, 0xffb300, 0.85);
+      const texKey = AssetFactory.ensureTankTexture(this, item.colorId, item.skinId, null, 0, false);
+      const sp = this.add.image(sx, stripY - 12, texKey).setScale(0.95).setRotation(-Math.PI / 6);
+      const lbl = this.add
+        .text(sx, stripY + 31, item.label, {
+          fontFamily: "'Segoe UI', 'Inter', sans-serif",
+          fontSize: '10px',
+          fontStyle: '900',
+          color: UI_COLORS.inkDarkHex,
+        })
+        .setOrigin(0.5, 0.5);
+      content.add([box, stage, sp, lbl]);
+    });
+
+    // 3 Benefit Pills (Clean Arcade Pastel Cards)
+    const benefits = [
+      { title: '🎁 +10,000 XU', sub: 'Quà khởi nghiệp & điểm danh ngày', bg: 0xe8f5e9, border: 0x2e7d32, titleHex: '#1B5E20', subHex: '#2E7D32' },
+      { title: '🛡️ 10 CHIẾN XA', sub: 'Đồng bộ vĩnh viễn cả khi Offline', bg: 0xfff3e0, border: 0xef6c00, titleHex: '#BF360C', subHex: '#E65100' },
+      { title: '🎟️ GIFTCODE VIP', sub: 'Nhận mã thưởng từ WindHub', bg: 0xe3f2fd, border: 0x1565c0, titleHex: '#0D47A1', subHex: '#1565C0' },
+    ];
+    const benY = cy + 48;
+    benefits.forEach((b, i) => {
+      const bx = cx + (i - 1) * 184;
+      const pill = this.add.graphics();
+      pill.fillStyle(b.bg, 1);
+      pill.fillRoundedRect(bx - 84, benY - 36, 168, 72, 10);
+      pill.lineStyle(2, b.border, 0.95);
+      pill.strokeRoundedRect(bx - 84, benY - 36, 168, 72, 10);
+
+      const t = this.add
+        .text(bx, benY - 14, b.title, {
+          fontFamily: "'Segoe UI', 'Inter', sans-serif",
+          fontSize: '12px',
+          fontStyle: '900',
+          color: b.titleHex,
+        })
+        .setOrigin(0.5, 0.5);
+      const sub = this.add
+        .text(bx, benY + 13, b.sub, {
+          fontFamily: "'Segoe UI', 'Inter', sans-serif",
+          fontSize: '10px',
+          fontStyle: '700',
+          color: b.subHex,
+          align: 'center',
+          wordWrap: { width: 152 },
+        })
+        .setOrigin(0.5, 0.5);
+      content.add([pill, t, sub]);
+    });
+
+    const closePrompt = () => {
+      if (!this.loginPromptContainer) return;
+      this.loginPromptContainer.destroy(true);
+      this.loginPromptContainer = null;
+    };
+
+    const loginBtn = createArcadeButton(this, {
+      x: cx + 112,
+      y: cy + panelH / 2 - 42,
+      width: 288,
+      height: 50,
+      lipHeight: 4,
+      label: '🔑 ĐĂNG NHẬP GOOGLE NGAY',
+      fontSize: 14.5,
+      fillColor: 0xffb300,
+      hoverColor: 0xffca28,
+      textColor: '#18191B',
+      onClick: () => {
+        closePrompt();
+        this.openAccountModal();
+      },
+    });
+
+    const laterBtn = createArcadeButton(this, {
+      x: cx - 156,
+      y: cy + panelH / 2 - 42,
+      width: 212,
+      height: 48,
+      lipHeight: 3,
+      label: onSkipToTarget ? 'VÀO XEM XƯỞNG SAU' : 'ĐỂ SAU (CHƠI THỬ)',
+      fontSize: 12.5,
+      fillColor: UI_COLORS.cardAltBg,
+      hoverColor: 0xdce2ea,
+      textColor: UI_COLORS.inkDarkHex,
+      onClick: () => {
+        closePrompt();
+        onSkipToTarget?.();
+      },
+    });
+
+    content.add([loginBtn.container, laterBtn.container]);
+    root.add([scrim, content]);
+    this.loginPromptContainer = root;
+
+    content.setScale(0.92).setAlpha(0);
+    this.tweens.add({
+      targets: content,
+      scale: 1,
+      alpha: 1,
+      duration: 210,
+      ease: 'Back.easeOut',
     });
   }
 }

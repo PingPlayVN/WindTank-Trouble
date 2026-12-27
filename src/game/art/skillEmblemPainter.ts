@@ -235,6 +235,27 @@ export function createSkillEmblemTexture(
     ctx.beginPath();
     ctx.arc(0, 0, 2.8, 0, Math.PI * 2);
     ctx.fill();
+  } else if (skill === 'shockwave') {
+    // Magnetic Repulsion Shockwave Rings (Orange + Crisp White)
+    ctx.strokeStyle = '#FF6D00';
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    ctx.arc(0, 0, 12.2, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.arc(0, 0, 7.6, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.fillStyle = '#FF9100';
+    ctx.beginPath();
+    ctx.arc(0, 0, 3.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#18191B';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
   }
   ctx.restore();
 

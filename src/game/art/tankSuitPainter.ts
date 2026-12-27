@@ -672,6 +672,7 @@ export function createTankTexture(
       cryo: '#84FFFF',
       barrier: '#69F0AE',
       warp: '#E040FB',
+      shockwave: '#FF9100',
     };
     const visorColor = visorColorMap[skill];
 

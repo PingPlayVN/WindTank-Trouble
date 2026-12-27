@@ -12,7 +12,7 @@ export const FALCON_SNIPER_SKIN: TankSkinModule = {
     rarityLabel: 'VIỄN CHINH',
     rarityColor: 0x1e88e5,
     rarityHex: '#1E88E5',
-    priceXu: 90000,
+    priceXu: 160000,
     tagline: 'Chiến xa bắn tỉa điện từ trường với nòng Railgun siêu tốc và đèn pha chiếu xa.',
     pros: ['Tốc độ đạn bay +22%, xoay nòng +25%', 'Đèn pha chế độ Đêm chiếu xa hơn +20%'],
     cons: ['Tốc độ đi lùi -22%, băng đạn 7 viên', 'Đạn nảy tường tối đa giảm (10 lần)'],

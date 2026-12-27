@@ -12,7 +12,7 @@ export const VIPER_SCOUT_SKIN: TankSkinModule = {
     rarityLabel: 'CƠ ĐỘNG',
     rarityColor: 0x00acc1,
     rarityHex: '#00ACC1',
-    priceXu: 25000,
+    priceXu: 35000,
     tagline: 'Siêu xe trinh sát thân chữ V nhỏ gọn, lướt góc hẹp với tốc độ chớp nhoáng.',
     pros: ['Thân nhỏ hơn -18% (khó trúng đạn)', 'Tốc độ chạy +18%, xoay nòng +15%'],
     cons: ['Băng đạn giảm còn 6 viên (chuẩn 10)', 'Máu Giáp -25%, dễ bị nổ hất văng'],

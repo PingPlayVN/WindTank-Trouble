@@ -66,10 +66,10 @@ function createMockCanvasContext(recordedColors: Set<string>): CanvasRenderingCo
   return ctx as unknown as CanvasRenderingContext2D;
 }
 
-test('8 ES6 Tank Skin Modules: valid descriptors, balanced stat trade-offs, and dynamic Tank Color adaptation', () => {
-  assert.equal(TANK_SKIN_MODULES.length, 8);
-  assert.equal(TANK_SKIN_DESCRIPTORS.length, 8);
-  assert.equal(ALL_TANK_SKIN_IDS.length, 8);
+test('10 ES6 Tank Skin Modules: valid descriptors, balanced stat trade-offs, and dynamic Tank Color adaptation', () => {
+  assert.equal(TANK_SKIN_MODULES.length, 10);
+  assert.equal(TANK_SKIN_DESCRIPTORS.length, 10);
+  assert.equal(ALL_TANK_SKIN_IDS.length, 10);
   assert.equal(getTankSkinDescriptor('classic').priceXu, 0);
 
   for (const skinMod of TANK_SKIN_MODULES) {
@@ -140,7 +140,15 @@ test('Fair-Play Room Rule (skinStatsEnabled): toggles cleanly between Thực Chi
   assert.equal(hoverCombat.iceResistRatio, 0.5);
   assert.equal(getTankSkinModule('hover_specter').descriptor.leavesTreadMarks, false);
 
-  // When Fair-Play Cosmetic-Only mode (`skinStatsEnabled = false`) is active, ALL 8 skins get 100% neutral stats!
+  const frostCombat = resolveEffectiveSkinStats('frost_valkyrie', true);
+  assert.equal(frostCombat.iceResistRatio, 0.65);
+  assert.equal(frostCombat.ccDurationScale, 0.65);
+
+  const solarCombat = resolveEffectiveSkinStats('solar_pharaoh', true);
+  assert.equal(solarCombat.projectileBonusBounces, 1);
+  assert.equal(solarCombat.headlightRangeScale, 1.35);
+
+  // When Fair-Play Cosmetic-Only mode (`skinStatsEnabled = false`) is active, ALL 10 skins get 100% neutral stats!
   for (const id of ALL_TANK_SKIN_IDS) {
     const fairStats = resolveEffectiveSkinStats(id, false);
     assert.deepEqual(

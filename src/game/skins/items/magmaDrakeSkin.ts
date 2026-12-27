@@ -12,7 +12,7 @@ export const MAGMA_DRAKE_SKIN: TankSkinModule = {
     rarityLabel: 'HỎA LONG',
     rarityColor: 0xe65100,
     rarityHex: '#E65100',
-    priceXu: 320000,
+    priceXu: 850000,
     tagline: 'Giáp vảy rồng rực mạch dung nham nóng chảy — đạn xuyên phá mạnh và kháng khống chế.',
     pros: ['Đạn thường gây +20% sát thương Giáp', 'Giảm 25% thời gian bị Đóng Băng & kháng lực hút Hố Đen'],
     cons: ['Thân xe lớn hơn +12%', 'Tốc độ chạy -10%, băng đạn 8 viên'],

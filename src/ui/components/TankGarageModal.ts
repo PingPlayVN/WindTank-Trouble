@@ -527,15 +527,15 @@ export class TankGarageModal {
 
     this.dynamicRoot.add([this.prosTxt, this.consTxt, this.statusTxt, this.ctaBtn.container]);
 
-    // 6. Right 8-Skin Grid (`2 columns x 4 rows`) — built ONCE
+    // 6. Right Dynamic 2-Column Skin Grid (auto-fits 8..10+ skins cleanly inside panel)
     const gridStartX = leftX + 434;
-    const gridStartY = topY + 112;
+    const gridStartY = topY + 110;
     const gridW = 664;
-    const gridH = 524;
+    const gridH = 536;
     const cols = 2;
-    const rows = 4;
+    const rows = Math.max(4, Math.ceil(TANK_SKIN_DESCRIPTORS.length / cols));
     const gapX = 14;
-    const gapY = 12;
+    const gapY = rows >= 5 ? 8 : 12;
     const cardW = (gridW - gapX) / cols;
     const cardH = (gridH - gapY * (rows - 1)) / rows;
 
@@ -548,49 +548,49 @@ export class TankGarageModal {
       const card = this.scene.add.container(cardCx, cardCy);
       const bg = this.scene.add.graphics();
       const iconBg = this.scene.add
-        .circle(-cardW / 2 + 52, 0, 34, 0x161b26, 1)
+        .circle(-cardW / 2 + 48, 0, 30, 0x161b26, 1)
         .setStrokeStyle(1.8, 0x607d8b, 0.85);
       const sp = this.scene.add
-        .image(-cardW / 2 + 52, 0, 'tank_icon_red')
+        .image(-cardW / 2 + 48, 0, 'tank_icon_red')
         .setOrigin(0.44, 0.5)
-        .setScale(1.06)
+        .setScale(0.96)
         .setRotation(-Math.PI / 6);
 
       const title = this.scene.add
-        .text(-cardW / 2 + 98, -36, desc.name, {
+        .text(-cardW / 2 + 90, -32, desc.name, {
           fontFamily: "'Segoe UI', 'Inter', sans-serif",
-          fontSize: '15px',
+          fontSize: '14px',
           fontStyle: '900',
           color: UI_COLORS.inkDarkHex,
         })
         .setOrigin(0, 0.5);
 
       const statusBadge = this.scene.add
-        .text(-cardW / 2 + 98, -15, '', {
+        .text(-cardW / 2 + 90, -13, '', {
           fontFamily: "'Segoe UI', 'Inter', sans-serif",
-          fontSize: '11.5px',
+          fontSize: '11px',
           fontStyle: '900',
           color: '#E65100',
         })
         .setOrigin(0, 0.5);
 
       const miniPros = this.scene.add
-        .text(-cardW / 2 + 98, 10, `✦ ${desc.pros[0]}`, {
+        .text(-cardW / 2 + 90, 9, `✦ ${desc.pros[0]}`, {
           fontFamily: "'Segoe UI', 'Inter', sans-serif",
-          fontSize: '11px',
+          fontSize: '10.5px',
           fontStyle: '700',
           color: '#2E7D32',
-          wordWrap: { width: cardW - 108 },
+          wordWrap: { width: cardW - 100 },
         })
         .setOrigin(0, 0.5);
 
       const miniCons = this.scene.add
-        .text(-cardW / 2 + 98, 38, `• ${desc.cons[0]}`, {
+        .text(-cardW / 2 + 90, 32, `• ${desc.cons[0]}`, {
           fontFamily: "'Segoe UI', 'Inter', sans-serif",
-          fontSize: '10.5px',
+          fontSize: '10px',
           fontStyle: '600',
           color: UI_COLORS.inkMutedHex,
-          wordWrap: { width: cardW - 108 },
+          wordWrap: { width: cardW - 100 },
         })
         .setOrigin(0, 0.5);
 

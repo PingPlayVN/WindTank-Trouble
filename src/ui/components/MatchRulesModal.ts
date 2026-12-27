@@ -667,7 +667,7 @@ export class MatchRulesModal {
 
   private buildSkillsToggleMatrix(centerX: number, topY: number): void {
     const hdr = this.scene.add
-      .text(centerX - 476, topY + 6, 'BỘ 15 KỸ NĂNG RƠI TRONG THÙNG GỖ (BẤM ĐỂ BẬT / TẮT):', {
+      .text(centerX - 476, topY + 6, `BỘ ${SKILL_DESCRIPTORS.length} KỸ NĂNG RƠI TRONG THÙNG GỖ (BẤM ĐỂ BẬT / TẮT):`, {
         fontFamily: "'Segoe UI', 'Inter', sans-serif",
         fontSize: '13.5px',
         fontStyle: '900',
@@ -715,14 +715,14 @@ export class MatchRulesModal {
 
     this.contentRoot.add([hdr, enableAllBtn.container, disableAllBtn.container]);
 
-    const cols = 5;
-    const chipW = 182;
-    const chipH = 58;
-    const gapX = 11;
-    const gapY = 7;
+    const cols = 4;
+    const chipW = 228;
+    const chipH = 44;
+    const gapX = 12;
+    const gapY = 6;
     const gridW = cols * chipW + (cols - 1) * gapX;
     const startX = centerX - gridW / 2 + chipW / 2;
-    const startY = topY + 53;
+    const startY = topY + 48;
 
     SKILL_DESCRIPTORS.forEach((desc, idx) => {
       const col = idx % cols;
@@ -731,33 +731,33 @@ export class MatchRulesModal {
       const cy = startY + row * (chipH + gapY);
 
       const bg = this.scene.add.graphics();
-      const icon = this.scene.add.image(cx - 64, cy - 8, `skill_emblem_${desc.id}`).setScale(0.56);
+      const icon = this.scene.add.image(cx - 88, cy, `skill_emblem_${desc.id}`).setScale(0.54);
       const nameTxt = this.scene.add
-        .text(cx - 40, cy - 14, desc.hudShort, {
+        .text(cx - 64, cy - 8, desc.hudShort, {
           fontFamily: "'Segoe UI', 'Inter', sans-serif",
-          fontSize: '11.8px',
+          fontSize: '11.5px',
           fontStyle: '900',
           color: UI_COLORS.inkDarkHex,
         })
         .setOrigin(0, 0.5);
 
       const weightTxt = this.scene.add
-        .text(cx - 40, cy + 1, `Tỉ lệ: ${desc.dropPercent}%`, {
+        .text(cx - 64, cy + 9, `Tỉ lệ: ${desc.dropPercent}%`, {
           fontFamily: "'Segoe UI', 'Inter', sans-serif",
-          fontSize: '10.2px',
+          fontSize: '10px',
           fontStyle: '700',
           color: UI_COLORS.inkMutedHex,
         })
         .setOrigin(0, 0.5);
 
       const badge = this.scene.add
-        .text(cx, cy + 20, '✓ ĐANG BẬT', {
+        .text(cx + 102, cy, '✓ BẬT', {
           fontFamily: "'Segoe UI', 'Inter', sans-serif",
           fontSize: '10.5px',
           fontStyle: '900',
           color: '#1B5E20',
         })
-        .setOrigin(0.5, 0.5);
+        .setOrigin(1, 0.5);
 
       const zone = this.scene.add
         .zone(cx, cy, chipW, chipH)
@@ -894,8 +894,8 @@ export class MatchRulesModal {
     }
 
     const enabledSet = new Set<SkillId>(s.enabledSkills);
-    const chipW = 182;
-    const chipH = 58;
+    const chipW = 228;
+    const chipH = 44;
 
     for (const id of ALL_SKILL_IDS) {
       const chip = this.skillChips.get(id);
@@ -906,18 +906,18 @@ export class MatchRulesModal {
       chip.bg.clear();
       chip.bg.fillStyle(on ? 0xffffff : 0xe9ecef, 1);
       chip.bg.fillRoundedRect(chip.cx - chipW / 2, chip.cy - chipH / 2, chipW, chipH, 8);
-      chip.bg.fillStyle(on ? desc.accentColor : 0x9aa0a8, on ? 0.16 : 0.14);
-      chip.bg.fillRoundedRect(chip.cx - chipW / 2, chip.cy + chipH / 2 - 18, chipW, 18, {
+      chip.bg.fillStyle(on ? desc.accentColor : 0x9aa0a8, on ? 0.14 : 0.12);
+      chip.bg.fillRoundedRect(chip.cx + chipW / 2 - 58, chip.cy - chipH / 2, 58, chipH, {
         tl: 0,
-        tr: 0,
-        bl: 8,
+        tr: 8,
+        bl: 0,
         br: 8,
       });
       chip.bg.lineStyle(on ? 2.2 : 1.5, on ? desc.accentColor : 0xb0b5bd, 1);
       chip.bg.strokeRoundedRect(chip.cx - chipW / 2, chip.cy - chipH / 2, chipW, chipH, 8);
 
       chip.badge
-        .setText(on ? '✓ ĐANG BẬT' : '✕ ĐÃ TẮT')
+        .setText(on ? '✓ BẬT' : '✕ TẮT')
         .setColor(on ? desc.accentHex : '#7A8089');
     }
   }

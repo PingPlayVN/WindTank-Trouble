@@ -1178,3 +1178,123 @@ export function emitWarpTeleportEffect(
   });
   ctx.addTrauma(0.78);
 }
+
+export function emitShockwavePulseEffect(
+  ctx: EffectsRenderContext,
+  worldX: number,
+  worldY: number,
+  pulseRadius: number,
+  reflectedPoints: ReadonlyArray<{ x: number; y: number }> = [],
+): void {
+  const s = ctx.scaleRatio;
+
+  // 1. Multi-layer Particle Burst (matching Crescent Reaper energy)
+  ctx.starEmitter.setParticleTint([0xff6d00, 0xffab00, 0xffffff]);
+  ctx.starEmitter.emitParticleAt(worldX, worldY, 20);
+  ctx.shardEmitter.setParticleTint([0x18191b, 0xff6d00, 0xffd180]);
+  ctx.shardEmitter.emitParticleAt(worldX, worldY, 12);
+  ctx.sparkEmitter.setParticleTint([0xff9100, 0xffd54f, 0xffffff]);
+  ctx.sparkEmitter.emitParticleAt(worldX, worldY, 26);
+
+  // 2. Dark Ink Outline Shockwave + Additive Core Flash (WindTank signature crisp contrast)
+  const darkOutlineRing = ctx.scene.add
+    .circle(worldX, worldY, 18 * s)
+    .setStrokeStyle(6 * s, 0x0d0e12, 0.88)
+    .setDepth(24);
+  const glowFlash = ctx.scene.add
+    .circle(worldX, worldY, 22 * s, 0xff6d00, 0.72)
+    .setBlendMode(Phaser.BlendModes.ADD)
+    .setDepth(25);
+  const hotOrangeRing = ctx.scene.add
+    .circle(worldX, worldY, 16 * s)
+    .setStrokeStyle(4.4 * s, 0xff9100, 0.98)
+    .setBlendMode(Phaser.BlendModes.ADD)
+    .setDepth(26);
+  const whiteCoreRing = ctx.scene.add
+    .circle(worldX, worldY, 12 * s)
+    .setStrokeStyle(2.6 * s, 0xffffff, 0.98)
+    .setBlendMode(Phaser.BlendModes.ADD)
+    .setDepth(26);
+
+  const targetScale = pulseRadius / Math.max(16, 18 * s);
+  ctx.scene.tweens.add({
+    targets: glowFlash,
+    scale: targetScale * 0.85,
+    alpha: 0,
+    duration: 260,
+    ease: 'Cubic.easeOut',
+    onComplete: () => glowFlash.destroy(),
+  });
+  ctx.scene.tweens.add({
+    targets: [darkOutlineRing, hotOrangeRing],
+    scale: targetScale,
+    alpha: 0,
+    duration: 340,
+    ease: 'Cubic.easeOut',
+    onComplete: () => {
+      darkOutlineRing.destroy();
+      hotOrangeRing.destroy();
+    },
+  });
+  ctx.scene.tweens.add({
+    targets: whiteCoreRing,
+    scale: (pulseRadius * 0.94) / Math.max(12, 12 * s),
+    alpha: 0,
+    duration: 280,
+    ease: 'Cubic.easeOut',
+    onComplete: () => whiteCoreRing.destroy(),
+  });
+
+  // 3. Twin Rotating Crescent Magnetic Arcs sweeping outward (Reaper-inspired!)
+  const arcGfx = ctx.scene.add.graphics({ x: worldX, y: worldY }).setDepth(26);
+  arcGfx.setBlendMode(Phaser.BlendModes.ADD);
+  const baseR = 26 * s;
+  for (let k = 0; k < 2; k++) {
+    const startA = k * Math.PI;
+    arcGfx.lineStyle(5.5 * s, 0xff6d00, 0.85);
+    arcGfx.beginPath();
+    arcGfx.arc(0, 0, baseR, startA - 0.85, startA + 0.85);
+    arcGfx.strokePath();
+
+    arcGfx.lineStyle(2.4 * s, 0xffffff, 0.98);
+    arcGfx.beginPath();
+    arcGfx.arc(0, 0, baseR * 0.92, startA - 0.72, startA + 0.72);
+    arcGfx.strokePath();
+  }
+  ctx.scene.tweens.add({
+    targets: arcGfx,
+    scale: pulseRadius / Math.max(20, baseR),
+    angle: 115,
+    alpha: 0,
+    duration: 330,
+    ease: 'Cubic.easeOut',
+    onComplete: () => arcGfx.destroy(),
+  });
+
+  // 4. Reflected Bullet Counter-Burst Rings
+  for (const pt of reflectedPoints) {
+    ctx.sparkEmitter.emitParticleAt(pt.x, pt.y, 12);
+    const popDark = ctx.scene.add
+      .circle(pt.x, pt.y, 6 * s)
+      .setStrokeStyle(3.2 * s, 0x0d0e12, 0.85)
+      .setDepth(25);
+    const popGlow = ctx.scene.add
+      .circle(pt.x, pt.y, 6 * s)
+      .setStrokeStyle(2.6 * s, 0xffffff, 0.98)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setDepth(26);
+    ctx.scene.tweens.add({
+      targets: [popDark, popGlow],
+      scale: 3.2,
+      alpha: 0,
+      duration: 220,
+      ease: 'Cubic.easeOut',
+      onComplete: () => {
+        popDark.destroy();
+        popGlow.destroy();
+      },
+    });
+  }
+
+  ctx.addTrauma(0.56);
+}

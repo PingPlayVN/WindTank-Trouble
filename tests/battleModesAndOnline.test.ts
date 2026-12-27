@@ -520,3 +520,31 @@ test('In-Game Room Code Virtual Keyboard helpers handle 4-char keys, WT prefix t
     '5B8N',
   );
 });
+
+test('4-Player Online Room & AI Bot Slot Filling: Host can fill up to 3 bot slots & start 2P-4P match', async () => {
+  const { PeerMultiplayerManager } = await import('../src/game/network/PeerMultiplayerManager');
+  const host = new PeerMultiplayerManager();
+  host.hostRoom('4P88');
+
+  assert.equal(host.canHostStartMatch(), false);
+  assert.equal(host.getState().slots.length, 4);
+
+  // Add 1 AI bot -> 2P ready to start
+  host.toggleSlotAI(1);
+  assert.equal(host.getState().slots[1].kind, 'ai');
+  assert.equal(host.getActiveMatchPlayerCount(), 2);
+  assert.equal(host.canHostStartMatch(), true);
+
+  // Cycle AI difficulty & fill remaining 2 slots -> 4P match
+  host.cycleSlotAIDifficulty(1);
+  assert.equal(host.getState().slots[1].aiDifficulty, 'hard');
+  host.toggleSlotAI(2);
+  host.toggleSlotAI(3);
+  assert.equal(host.getActiveMatchPlayerCount(), 4);
+
+  const cfg = host.hostStartMatch(12345);
+  assert.ok(cfg);
+  assert.equal(cfg.slots?.length, 4);
+  assert.equal(cfg.authoritativeGrid?.cols && cfg.authoritativeGrid.cols >= 10, true);
+  host.disconnect(true);
+});

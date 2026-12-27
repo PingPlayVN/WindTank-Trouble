@@ -73,7 +73,7 @@ export function broadcastHostWorldSnapshot(params: {
     roundNumber: scoreManager.getRoundNumber(),
     arenaKey: computeArenaSyncKey(arena),
     phase: matchSystem.getPhase(),
-    scores: [scoreManager.getScore(0), scoreManager.getScore(1)],
+    scores: tanks.map((t) => scoreManager.getScore(t.index)),
     ties: scoreManager.getTies(),
     crateTimerSec: Math.round(powerUpSystem.getRemainingSpawnTimer() * 10) / 10,
     tanks: tanks.map((t) => {
@@ -312,6 +312,11 @@ export function handleGuestNetEvent(ev: NetGameEvent, ctx: GuestNetEventContext)
         powerUpSystem.triggerWarpCataclysmVisual(ev.x, ev.y, tx, ty, br);
         nightVisionSystem.triggerExplosionFlash(ev.x, ev.y, 210);
         nightVisionSystem.triggerExplosionFlash(tx, ty, 210);
+      } else if (ev.sub === 'shockwave_pulse') {
+        const pr = ev.radius ?? arena.cellSize * 2.35;
+        audioManager.playShockwavePulse();
+        effectsSystem.emitShockwavePulse(ev.x, ev.y, pr);
+        nightVisionSystem.triggerExplosionFlash(ev.x, ev.y, pr * 1.15);
       } else if (ev.sub === 'suit_revert') {
         effectsSystem.emitSuitRevert(ev.x, ev.y);
       }

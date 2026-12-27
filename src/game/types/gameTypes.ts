@@ -22,7 +22,9 @@ export type TankSkinId =
   | 'arachnid_barrage'
   | 'hover_specter'
   | 'magma_drake'
-  | 'cyber_omega';
+  | 'cyber_omega'
+  | 'frost_valkyrie'
+  | 'solar_pharaoh';
 
 export interface PlayerKeyBindings {
   forward: string;
@@ -95,7 +97,8 @@ export type SkillId =
   | 'phantom'
   | 'cryo'
   | 'barrier'
-  | 'warp';
+  | 'warp'
+  | 'shockwave';
 
 export type ProjectileVariant =
   | 'standard'

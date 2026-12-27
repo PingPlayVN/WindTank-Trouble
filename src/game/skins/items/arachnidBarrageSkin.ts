@@ -12,7 +12,7 @@ export const ARACHNID_BARRAGE_SKIN: TankSkinModule = {
     rarityLabel: 'ĐA NÒNG',
     rarityColor: 0x43a047,
     rarityHex: '#43A047',
-    priceXu: 140000,
+    priceXu: 280000,
     tagline: 'Cỗ máy 4 chân xích cơ khí mang trống đạn xoay 15 viên rải kín mọi hành lang.',
     pros: ['Băng đạn khủng 15 viên (chuẩn 10)', 'Nhịp bắn nhanh +20%, đạn nảy thêm +4 lần'],
     cons: ['Tốc độ đạn bay chậm hơn -12%', 'Tốc độ di chuyển thẳng -8%'],

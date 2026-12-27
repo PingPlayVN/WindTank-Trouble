@@ -144,7 +144,9 @@ export class GameScene extends Phaser.Scene {
 
     if (!this.scoreManager || data?.freshMatch) {
       if (this.onlineConfig) {
-        this.scoreManager = new ScoreManager(2, this.onlineConfig.winningScore);
+        const onlineSlots = this.onlineConfig.slots?.filter((sl) => sl.kind !== 'empty');
+        const onlinePlayerCount = onlineSlots && onlineSlots.length >= 2 ? onlineSlots.length : 2;
+        this.scoreManager = new ScoreManager(onlinePlayerCount, this.onlineConfig.winningScore);
         this.matchBaseSeed = this.onlineConfig.matchSeed || 4829;
         this.matchCrateTimerSec =
           this.onlineConfig.powerUpSpawnIntervalSec > 0
@@ -173,47 +175,72 @@ export class GameScene extends Phaser.Scene {
     const s = settingsManager.getSettings();
 
     if (this.onlineConfig && this.networkRole !== 'offline') {
-      this.roster = [
-        {
-          index: 0,
-          name: 'Xe 1 (Chủ Phòng)',
-          active: true,
-          colorId: this.onlineConfig.hostColorId,
-          skinId: this.onlineConfig.hostSkinId ?? 'classic',
-          bindings: { ...s.playerBindings[0] },
-          isAI: false,
-          aiDifficulty: 'normal',
-        },
-        {
-          index: 1,
-          name: 'Xe 2 (Khách)',
-          active: true,
-          colorId: this.onlineConfig.guestColorId,
-          skinId: this.onlineConfig.guestSkinId ?? 'classic',
-          bindings: { ...s.playerBindings[1] },
-          isAI: false,
-          aiDifficulty: 'normal',
-        },
-        {
-          index: 2,
-          name: 'Xe 3',
-          active: false,
-          colorId: 'blue',
-          bindings: { ...DEFAULT_PLAYER_BINDINGS[2] },
-          isAI: false,
-          aiDifficulty: 'normal',
-        },
-        {
-          index: 3,
-          name: 'Xe 4',
-          active: false,
-          colorId: 'gold',
-          bindings: { ...DEFAULT_PLAYER_BINDINGS[3] },
-          isAI: false,
-          aiDifficulty: 'normal',
-        },
-      ];
-      this.activePlayers = this.roster.slice(0, 2);
+      const cfgSlots = this.onlineConfig.slots;
+      if (cfgSlots && cfgSlots.length === 4) {
+        this.roster = cfgSlots.map((sl, idx) => {
+          const pIdx = idx as 0 | 1 | 2 | 3;
+          const isHost = idx === 0 || sl.kind === 'host';
+          const isAi = sl.kind === 'ai';
+          const label = isHost
+            ? 'Xe 1 (Chủ Phòng)'
+            : isAi
+              ? `Xe ${idx + 1} (Bot AI)`
+              : `Xe ${idx + 1} (Khách)`;
+          return {
+            index: pIdx,
+            name: label,
+            active: sl.kind !== 'empty',
+            colorId: sl.colorId,
+            skinId: sl.skinId ?? 'classic',
+            bindings: { ...(s.playerBindings[pIdx] ?? DEFAULT_PLAYER_BINDINGS[pIdx]) },
+            isAI: isAi,
+            aiDifficulty: sl.aiDifficulty ?? 'normal',
+          };
+        });
+        this.activePlayers = this.roster.filter((p) => p.active);
+      } else {
+        this.roster = [
+          {
+            index: 0,
+            name: 'Xe 1 (Chủ Phòng)',
+            active: true,
+            colorId: this.onlineConfig.hostColorId,
+            skinId: this.onlineConfig.hostSkinId ?? 'classic',
+            bindings: { ...s.playerBindings[0] },
+            isAI: false,
+            aiDifficulty: 'normal',
+          },
+          {
+            index: 1,
+            name: 'Xe 2 (Khách)',
+            active: true,
+            colorId: this.onlineConfig.guestColorId,
+            skinId: this.onlineConfig.guestSkinId ?? 'classic',
+            bindings: { ...s.playerBindings[1] },
+            isAI: false,
+            aiDifficulty: 'normal',
+          },
+          {
+            index: 2,
+            name: 'Xe 3',
+            active: false,
+            colorId: 'blue',
+            bindings: { ...DEFAULT_PLAYER_BINDINGS[2] },
+            isAI: false,
+            aiDifficulty: 'normal',
+          },
+          {
+            index: 3,
+            name: 'Xe 4',
+            active: false,
+            colorId: 'gold',
+            bindings: { ...DEFAULT_PLAYER_BINDINGS[3] },
+            isAI: false,
+            aiDifficulty: 'normal',
+          },
+        ];
+        this.activePlayers = this.roster.slice(0, 2);
+      }
     } else {
       this.roster = PlayerManager.buildRoster(s);
       this.activePlayers = this.roster.filter((p) => p.active);
@@ -224,7 +251,7 @@ export class GameScene extends Phaser.Scene {
     this.currentRoundSeed = roundSeed;
 
     const mapMode = this.onlineConfig ? this.onlineConfig.mapMode : s.mapMode;
-    const effectiveCount = (this.onlineConfig ? 2 : s.playerCount) as 2 | 3 | 4;
+    const effectiveCount = (this.onlineConfig ? Math.max(2, this.activePlayers.length) : s.playerCount) as 2 | 3 | 4;
 
     let mazeGrid: ReturnType<typeof resolveMazeForRound>;
     if (
@@ -729,11 +756,6 @@ export class GameScene extends Phaser.Scene {
       );
 
       const frameInputs: PlayerInputState[] = this.tanks.map((t) => {
-        if (this.networkRole === 'host') {
-          return t.index === 0
-            ? this.readMergedLocalHumanInput(t, 0, true, 0)
-            : peerMultiplayer.readGuestInputOnHost();
-        }
         if (this.aiSystem.isAIControlled(t.index)) {
           return this.aiSystem.computeInputForTank(
             t,
@@ -746,6 +768,11 @@ export class GameScene extends Phaser.Scene {
             this.tntBarrelSystem.getBarrelStates(),
           );
         }
+        if (this.networkRole === 'host') {
+          return t.index === 0
+            ? this.readMergedLocalHumanInput(t, 0, true, 0)
+            : peerMultiplayer.readGuestInputOnHost(t.index);
+        }
         if (dualOppositeTouch && (t.index === 0 || t.index === 1)) {
           return this.readMergedLocalHumanInput(t, t.index, false, t.index);
         }
@@ -757,19 +784,19 @@ export class GameScene extends Phaser.Scene {
 
       for (let i = 0; i < this.tanks.length; i++) {
         const tank = this.tanks[i];
-        const isBot = this.networkRole === 'offline' && this.aiSystem.isAIControlled(tank.index);
+        const isBot = this.aiSystem.isAIControlled(tank.index);
         const fireRes = this.powerUpSystem.tryHandlePlayerFire(
           tank,
           this.arena.walls,
           Boolean(frameInputs[i].fireHeld),
           () => {
+            if (isBot) {
+              return this.aiSystem.consumeBufferedFire(tank.index);
+            }
             if (this.networkRole === 'host') {
               return tank.index === 0
                 ? this.consumeMergedLocalFire(0, true, 0)
-                : peerMultiplayer.consumeGuestBufferedFireOnHost();
-            }
-            if (isBot) {
-              return this.aiSystem.consumeBufferedFire(tank.index);
+                : peerMultiplayer.consumeGuestBufferedFireOnHost(tank.index);
             }
             if (dualOppositeTouch && (tank.index === 0 || tank.index === 1)) {
               return this.consumeMergedLocalFire(tank.index, false, tank.index);
@@ -1110,9 +1137,10 @@ export class GameScene extends Phaser.Scene {
   }
 
   private updateOnlineGuestFrame(dt: number): void {
-    const guestTank = this.tanks[1] ?? this.tanks[0];
+    const localGuestSlot = peerMultiplayer.getLocalSlotIndex() || 1;
+    const guestTank = this.tanks.find((t) => t.index === localGuestSlot) ?? this.tanks[1] ?? this.tanks[0];
     if (guestTank && !this.isPaused) {
-      const merged = this.readMergedLocalHumanInput(guestTank, 1, true);
+      const merged = this.readMergedLocalHumanInput(guestTank, localGuestSlot, true);
       const touchFireCount = this.getTouchOverlay()?.getFirePressCount() ?? 0;
       peerMultiplayer.sendGuestInput({
         forward: merged.forward,
@@ -1246,7 +1274,9 @@ export class GameScene extends Phaser.Scene {
       return this.tanks.filter((t) => t.index === 0);
     }
     if (this.networkRole === 'guest') {
-      return this.tanks.filter((t) => t.index === 1);
+      const localSlot = peerMultiplayer.getLocalSlotIndex() || 1;
+      const myTanks = this.tanks.filter((t) => t.index === localSlot);
+      return myTanks.length > 0 ? myTanks : this.tanks.slice(1, 2);
     }
     const humanTanks = this.tanks.filter((t) => !this.aiSystem.isAIControlled(t.index));
     return humanTanks.length > 0 ? humanTanks : this.tanks;
@@ -1369,8 +1399,10 @@ export class GameScene extends Phaser.Scene {
         name: t.config.name,
         colorId: t.config.colorId,
         skinId: t.getSkinId(),
-        isAI: isOnline ? false : Boolean(s.playerIsAI[t.index]),
-        aiDifficulty: s.playerAIDifficulty[t.index] ?? 'normal',
+        isAI: isOnline ? Boolean(this.roster[t.index]?.isAI) : Boolean(s.playerIsAI[t.index]),
+        aiDifficulty: isOnline
+          ? (this.roster[t.index]?.aiDifficulty ?? 'normal')
+          : (s.playerAIDifficulty[t.index] ?? 'normal'),
         score: this.scoreManager.getScore(t.index),
         ammo: this.projectileSystem ? this.projectileSystem.getRemainingAmmo(t.index) : 10,
         maxAmmo: this.projectileSystem ? this.projectileSystem.getMaxAmmoForPlayer(t.index) : 10,
