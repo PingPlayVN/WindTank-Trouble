@@ -100,6 +100,8 @@ const VALID_SKIN_ID_SET = new Set<TankSkinId>([
   'hover_specter',
   'magma_drake',
   'cyber_omega',
+  'frost_valkyrie',
+  'solar_pharaoh',
 ]);
 
 function isValidSkinId(val: unknown): val is TankSkinId {

@@ -159,6 +159,14 @@ test('Fair-Play Room Rule (skinStatsEnabled): toggles cleanly between Thực Chi
   }
 });
 
+test('All 10 Skin IDs (including frost_valkyrie & solar_pharaoh) persist as owned in SkinWalletManager', async () => {
+  const { SkinWalletManager } = await import('../src/game/managers/SkinWalletManager');
+  const wallet = new SkinWalletManager();
+  const owned = wallet.persistOwnedSkins(['frost_valkyrie', 'solar_pharaoh'], 'uid-test', 'test@windhub.app', 'test@windhub.app');
+  assert.equal(owned.includes('frost_valkyrie'), true);
+  assert.equal(owned.includes('solar_pharaoh'), true);
+});
+
 test('WindHub Wallet Bridge & 100% Offline Skin Persistence: buy online via WindHub Xu, play 100% Offline forever', async () => {
   const g = globalThis as unknown as {
     window?: Record<string, unknown>;
