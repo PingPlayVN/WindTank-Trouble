@@ -153,7 +153,41 @@ export class TouchControlsOverlay {
   private p2DpadFwd!: Phaser.GameObjects.Text;
 
   private dualOppositeMode = false;
+  private editMode = false;
+  private dragEditTarget: {
+    key: 'stick' | 'fire' | 'rev';
+    pointerId: number;
+    startX: number;
+    startY: number;
+    origDx: number;
+    origDy: number;
+  } | null = null;
   private clockSec = 0;
+
+  private vibrate(ms: number): void {
+    try {
+      if (!settingsManager.getSettings().touchHaptics) return;
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        navigator.vibrate(ms);
+      }
+    } catch {
+      // Ignore unsupported environments
+    }
+  }
+
+  public setEditMode(enabled: boolean): void {
+    this.editMode = enabled;
+    this.dragEditTarget = null;
+    if (enabled) {
+      this.clearAllTouches();
+      this.setVisible(true);
+    }
+    this.redraw();
+  }
+
+  public isEditMode(): boolean {
+    return this.editMode;
+  }
 
   private readonly slots: [TouchSlotRuntime, TouchSlotRuntime] = [
     createSlotRuntime(SOLO_STICK_OFFSET_X, SOLO_STICK_Y, 'red'),
@@ -254,15 +288,20 @@ export class TouchControlsOverlay {
         ? viewRight - SOLO_DPAD_LEFT_OFFSET_X
         : viewLeft + SOLO_DPAD_RIGHT_OFFSET_X;
 
+      const custom = s.touchCustomOffsets ?? {};
+      const stickOff = custom.stick ?? { dx: 0, dy: 0 };
+      const fireOff = custom.fire ?? { dx: 0, dy: 0 };
+      const revOff = custom.rev ?? { dx: 0, dy: 0 };
+
       return {
-        stickRestX: mx(viewLeft + SOLO_STICK_OFFSET_X),
-        stickRestY: SOLO_STICK_Y,
+        stickRestX: Phaser.Math.Clamp(mx(viewLeft + SOLO_STICK_OFFSET_X) + stickOff.dx, viewLeft + 74, viewRight - 74),
+        stickRestY: Phaser.Math.Clamp(SOLO_STICK_Y + stickOff.dy, 120, DESIGN_HEIGHT - 74),
         stickMaxR: Math.round(SOLO_STICK_R * scale),
-        fireX: mx(viewRight - SOLO_FIRE_OFFSET_X),
-        fireY: SOLO_FIRE_Y,
+        fireX: Phaser.Math.Clamp(mx(viewRight - SOLO_FIRE_OFFSET_X) + fireOff.dx, viewLeft + 54, viewRight - 54),
+        fireY: Phaser.Math.Clamp(SOLO_FIRE_Y + fireOff.dy, 110, DESIGN_HEIGHT - 54),
         fireR: Math.round(SOLO_FIRE_R * scale),
-        revX: mx(viewRight - SOLO_REV_OFFSET_X),
-        revY: SOLO_REV_Y,
+        revX: Phaser.Math.Clamp(mx(viewRight - SOLO_REV_OFFSET_X) + revOff.dx, viewLeft + 44, viewRight - 44),
+        revY: Phaser.Math.Clamp(SOLO_REV_Y + revOff.dy, 100, DESIGN_HEIGHT - 44),
         revR: Math.round(SOLO_REV_R * scale),
         fwdX: mx(viewRight - SOLO_DPAD_FWD_OFFSET_X),
         fwdY: SOLO_DPAD_FWD_Y,
@@ -469,26 +508,31 @@ export class TouchControlsOverlay {
     if (Math.hypot(x - geo.fireX, y - geo.fireY) <= geo.fireR + 12) {
       slot.firePointerIds.add(p.id);
       this.triggerSlotFire(slotIdx);
+      this.vibrate(14);
       return true;
     }
 
     // 2. Reverse button
     if (Math.hypot(x - geo.revX, y - geo.revY) <= geo.revR + 10) {
       slot.revPointerIds.add(p.id);
+      this.vibrate(8);
       return true;
     }
 
     if (this.getScheme() === 'dual_pad') {
       if (Math.hypot(x - geo.fwdX, y - geo.fwdY) <= geo.fwdR + 9) {
         slot.driveFwdPointerIds.add(p.id);
+        this.vibrate(8);
         return true;
       }
       if (Math.hypot(x - geo.dpadL.x, y - geo.dpadL.y) <= geo.dpadSteerR + 9) {
         slot.steerLeftPointerIds.add(p.id);
+        this.vibrate(6);
         return true;
       }
       if (Math.hypot(x - geo.dpadR.x, y - geo.dpadR.y) <= geo.dpadSteerR + 9) {
         slot.steerRightPointerIds.add(p.id);
+        this.vibrate(6);
         return true;
       }
       return false;
@@ -562,8 +606,37 @@ export class TouchControlsOverlay {
   }
 
   private handlePointerDown(p: Phaser.Input.Pointer): void {
-    if (!this.root.visible || this.isBlocked()) return;
+    if (!this.root.visible) return;
     const wp = this.toWorldPoint(p);
+
+    if (this.editMode) {
+      if (wp.y <= 76) return;
+      const geo = this.getSlotGeometry(0);
+      const custom = settingsManager.getSettings().touchCustomOffsets ?? {};
+      const candidates: Array<{ key: 'stick' | 'fire' | 'rev'; x: number; y: number; r: number }> = [
+        { key: 'fire', x: geo.fireX, y: geo.fireY, r: geo.fireR + 14 },
+        { key: 'rev', x: geo.revX, y: geo.revY, r: geo.revR + 14 },
+        { key: 'stick', x: geo.stickRestX, y: geo.stickRestY, r: geo.stickMaxR + 12 },
+      ];
+      for (const c of candidates) {
+        if (Math.hypot(wp.x - c.x, wp.y - c.y) <= c.r) {
+          const prev = custom[c.key] ?? { dx: 0, dy: 0 };
+          this.dragEditTarget = {
+            key: c.key,
+            pointerId: p.id,
+            startX: wp.x,
+            startY: wp.y,
+            origDx: prev.dx,
+            origDy: prev.dy,
+          };
+          this.vibrate(10);
+          return;
+        }
+      }
+      return;
+    }
+
+    if (this.isBlocked()) return;
     // Never intercept Top Bar buttons (`y <= 58`)
     if (wp.y <= 58) return;
 
@@ -577,8 +650,23 @@ export class TouchControlsOverlay {
   }
 
   private handlePointerMove(p: Phaser.Input.Pointer): void {
-    if (!this.root.visible || this.isBlocked()) return;
+    if (!this.root.visible) return;
     const wp = this.toWorldPoint(p);
+
+    if (this.editMode && this.dragEditTarget && this.dragEditTarget.pointerId === p.id) {
+      const dx = this.dragEditTarget.origDx + (wp.x - this.dragEditTarget.startX);
+      const dy = this.dragEditTarget.origDy + (wp.y - this.dragEditTarget.startY);
+      settingsManager.setTouchCustomOffset(this.dragEditTarget.key, dx, dy);
+      const geo = this.getSlotGeometry(0);
+      this.slots[0].stickBaseX = geo.stickRestX;
+      this.slots[0].stickBaseY = geo.stickRestY;
+      this.slots[0].stickKnobX = geo.stickRestX;
+      this.slots[0].stickKnobY = geo.stickRestY;
+      this.redraw();
+      return;
+    }
+
+    if (this.isBlocked()) return;
 
     for (const idx of [0, 1] as const) {
       if (idx === 1 && !this.dualOppositeMode) continue;
@@ -592,6 +680,11 @@ export class TouchControlsOverlay {
   }
 
   private handlePointerUp(p: Phaser.Input.Pointer): void {
+    if (this.editMode && this.dragEditTarget?.pointerId === p.id) {
+      this.dragEditTarget = null;
+      this.redraw();
+      return;
+    }
     let changed = false;
     for (const idx of [0, 1] as const) {
       const slot = this.slots[idx];
@@ -651,6 +744,15 @@ export class TouchControlsOverlay {
     const viewRight = mobileOrientationManager.getViewRight();
 
     // Subtle tabletop player zone divider tint in 2P Opposite Mode
+    if (this.editMode) {
+      const g = this.graphics;
+      const geo = this.getSlotGeometry(0);
+      g.lineStyle(2.5, 0xf9a825, 0.95);
+      g.strokeCircle(geo.stickRestX, geo.stickRestY, geo.stickMaxR + 6);
+      g.strokeCircle(geo.fireX, geo.fireY, geo.fireR + 8);
+      g.strokeCircle(geo.revX, geo.revY, geo.revR + 6);
+    }
+
     if (this.dualOppositeMode) {
       const bandX =
         slotIdx === 0 ? viewLeft + OPP_BAND_INSET : viewRight - OPP_BAND_INSET - OPP_BAND_WIDTH;
@@ -747,6 +849,15 @@ export class TouchControlsOverlay {
     }
 
     // 2. Side Tag / Tabletop Seat Indicator
+    if (this.editMode) {
+      const g = this.graphics;
+      const geo = this.getSlotGeometry(0);
+      g.lineStyle(2.5, 0xf9a825, 0.95);
+      g.strokeCircle(geo.stickRestX, geo.stickRestY, geo.stickMaxR + 6);
+      g.strokeCircle(geo.fireX, geo.fireY, geo.fireR + 8);
+      g.strokeCircle(geo.revX, geo.revY, geo.revR + 6);
+    }
+
     if (this.dualOppositeMode) {
       const tagX = slotIdx === 0 ? viewLeft + 22 : viewRight - 22;
       sideTag
@@ -886,6 +997,15 @@ export class TouchControlsOverlay {
       this.p1DpadR,
       this.p1DpadFwd,
     );
+
+    if (this.editMode) {
+      const g = this.graphics;
+      const geo = this.getSlotGeometry(0);
+      g.lineStyle(2.5, 0xf9a825, 0.95);
+      g.strokeCircle(geo.stickRestX, geo.stickRestY, geo.stickMaxR + 6);
+      g.strokeCircle(geo.fireX, geo.fireY, geo.fireR + 8);
+      g.strokeCircle(geo.revX, geo.revY, geo.revR + 6);
+    }
 
     if (this.dualOppositeMode) {
       this.drawPlayerCluster(

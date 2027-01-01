@@ -1,5 +1,6 @@
 import type Phaser from 'phaser';
 import { POWERUP_CONFIG } from '../config/gameplayConfig';
+import { settingsManager } from '../managers/SettingsManager';
 import { getSkillDescriptor } from '../skills/registry';
 import { getTankSkinModule } from '../skins/registry';
 import type { SkillId, TankColorPalette, TankKinematics, TankSkinId } from '../types/gameTypes';
@@ -59,7 +60,13 @@ export function renderTankAurasAndOverlays(params: TankAuraRenderParams): void {
   overlayGraphics.clear();
 
   // -1. Custom Tank Skin Ambient VFX (Thrusters, Magma Embers, Hover Rings, Quantum Neon Ribbon!)
-  if (kinematics.alive && skinId && skinId !== 'classic' && palette) {
+  if (
+    settingsManager.getSettings().graphicsQuality !== 'low' &&
+    kinematics.alive &&
+    skinId &&
+    skinId !== 'classic' &&
+    palette
+  ) {
     const skinMod = getTankSkinModule(skinId);
     skinMod.drawLiveAura?.({
       kinematics,

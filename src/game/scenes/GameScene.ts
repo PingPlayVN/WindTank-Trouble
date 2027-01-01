@@ -645,6 +645,17 @@ export class GameScene extends Phaser.Scene {
     if (!victim.kinematics.alive || victim.isShielded()) return false;
     victim.eliminate();
     audioManager.playTankExplosion();
+    if (settingsManager.isTouchControlsActive() && settingsManager.getSettings().touchHaptics) {
+      try {
+        navigator.vibrate?.(22);
+      } catch {
+        // Ignore unsupported environments
+      }
+    }
+    this.events.emit('kill-feed', {
+      text: `💥 XE ${victim.index + 1} BỊ HẠ GỤC!`,
+      colorHex: victim.palette.primaryHex,
+    });
     this.effectsSystem.emitTankExplosion(
       victim.kinematics.x,
       victim.kinematics.y,

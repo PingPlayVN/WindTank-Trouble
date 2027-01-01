@@ -31,6 +31,7 @@ export interface SettingsModalOptions {
   onClose: () => void;
   onBindingsUpdated?: () => void;
   onOpenSkillGuide?: () => void;
+  onOpenTouchLayoutEditor?: () => void;
 }
 
 export class SettingsModal {
@@ -47,6 +48,7 @@ export class SettingsModal {
   private readonly onCloseCallback: () => void;
   private readonly onBindingsUpdated?: () => void;
   private readonly onOpenSkillGuide?: () => void;
+  private readonly onOpenTouchLayoutEditor?: () => void;
 
   // Mobile Touch Tuning UI handles for instant reset/refresh
   private refreshMobileControlsUI: (() => void) | null = null;
@@ -57,6 +59,7 @@ export class SettingsModal {
     this.onCloseCallback = opts.onClose;
     this.onBindingsUpdated = opts.onBindingsUpdated;
     this.onOpenSkillGuide = opts.onOpenSkillGuide;
+    this.onOpenTouchLayoutEditor = opts.onOpenTouchLayoutEditor;
     this.container = scene.add.container(0, 0).setDepth(200);
     this.contentRoot = scene.add.container(0, 0);
 
@@ -168,6 +171,45 @@ export class SettingsModal {
         },
       });
 
+      if (this.isMobileDevice) {
+        const hapticBtn = createArcadeButton(this.scene, {
+          x: px - 344,
+          y: py + panelH / 2 - 38,
+          width: 170,
+          height: 42,
+          label: `📳 RUNG: ${settingsManager.getSettings().touchHaptics ? 'BẬT' : 'TẮT'}`,
+          fontSize: 13.5,
+          fillColor: settingsManager.getSettings().touchHaptics ? 0xe8f5e9 : UI_COLORS.cardAltBg,
+          onClick: () => {
+            const next = !settingsManager.getSettings().touchHaptics;
+            settingsManager.setTouchHaptics(next);
+            hapticBtn.setLabel(`📳 RUNG: ${next ? 'BẬT' : 'TẮT'}`);
+            hapticBtn.setFill(next ? 0xe8f5e9 : UI_COLORS.cardAltBg);
+          },
+        });
+        this.contentRoot.add(hapticBtn.container);
+
+        if (this.onOpenTouchLayoutEditor) {
+          const dragLayoutBtn = createArcadeButton(this.scene, {
+            x: px + 344,
+            y: py + panelH / 2 - 38,
+            width: 178,
+            height: 42,
+            label: '✥ KÉO THẢ NÚT',
+            fontSize: 13.5,
+            fillColor: 0xfff3e0,
+            hoverColor: 0xffe0b2,
+            textColor: '#E65100',
+            onClick: () => {
+              const fn = this.onOpenTouchLayoutEditor;
+              this.close();
+              fn?.();
+            },
+          });
+          this.contentRoot.add(dragLayoutBtn.container);
+        }
+      }
+
       const closeBtn = createArcadeButton(this.scene, {
         x: px + 135,
         y: py + panelH / 2 - 38,
@@ -236,12 +278,12 @@ export class SettingsModal {
     const s = settingsManager.getSettings();
 
     const soundBtn = createArcadeButton(this.scene, {
-      x: centerX - 352,
+      x: centerX - 380,
       y,
-      width: 176,
+      width: 138,
       height: 40,
       label: `ÂM THANH: ${s.soundEnabled ? 'BẬT' : 'TẮT'}`,
-      fontSize: 13.5,
+      fontSize: 12.5,
       fillColor: s.soundEnabled ? 0xe8f5e9 : UI_COLORS.cardAltBg,
       onClick: () => {
         const next = !settingsManager.getSettings().soundEnabled;
@@ -253,12 +295,12 @@ export class SettingsModal {
 
     const volSteps = [0.25, 0.5, 0.75, 1.0];
     const volBtn = createArcadeButton(this.scene, {
-      x: centerX - 166,
+      x: centerX - 234,
       y,
-      width: 176,
+      width: 138,
       height: 40,
       label: `ÂM LƯỢNG: ${Math.round(s.masterVolume * 100)}%`,
-      fontSize: 13.5,
+      fontSize: 12.5,
       fillColor: UI_COLORS.cardAltBg,
       onClick: () => {
         const cur = settingsManager.getSettings().masterVolume;
@@ -271,12 +313,12 @@ export class SettingsModal {
     });
 
     const shakeBtn = createArcadeButton(this.scene, {
-      x: centerX + 20,
+      x: centerX - 88,
       y,
-      width: 176,
+      width: 138,
       height: 40,
       label: `RUNG MÀN: ${s.screenShake ? 'BẬT' : 'TẮT'}`,
-      fontSize: 13.5,
+      fontSize: 12.5,
       fillColor: s.screenShake ? 0xe3f2fd : UI_COLORS.cardAltBg,
       onClick: () => {
         const next = !settingsManager.getSettings().screenShake;
@@ -286,10 +328,28 @@ export class SettingsModal {
       },
     });
 
-    this.scoreStepper = createScoreStepper(this.scene, {
-      x: centerX + 286,
+    const isLow = s.graphicsQuality === 'low';
+    const gfxBtn = createArcadeButton(this.scene, {
+      x: centerX + 68,
       y,
-      width: 324,
+      width: 158,
+      height: 40,
+      label: isLow ? 'ĐỒ HỌA: TIẾT KIỆM' : 'ĐỒ HỌA: CAO 60FPS',
+      fontSize: 12,
+      fillColor: isLow ? 0xfff3e0 : 0xe8f5e9,
+      onClick: () => {
+        const next = settingsManager.getSettings().graphicsQuality === 'low' ? 'high' : 'low';
+        settingsManager.setGraphicsQuality(next);
+        const lowNow = next === 'low';
+        gfxBtn.setLabel(lowNow ? 'ĐỒ HỌA: TIẾT KIỆM' : 'ĐỒ HỌA: CAO 60FPS');
+        gfxBtn.setFill(lowNow ? 0xfff3e0 : 0xe8f5e9);
+      },
+    });
+
+    this.scoreStepper = createScoreStepper(this.scene, {
+      x: centerX + 302,
+      y,
+      width: 294,
       height: 40,
       value: s.winningScore,
       compact: true,
@@ -309,6 +369,7 @@ export class SettingsModal {
       soundBtn.container,
       volBtn.container,
       shakeBtn.container,
+      gfxBtn.container,
       this.scoreStepper.container,
     ]);
   }

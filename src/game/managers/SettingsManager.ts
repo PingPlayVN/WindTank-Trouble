@@ -21,12 +21,14 @@ import type {
   BattleModeId,
   ControlAction,
   GameSettings,
+  GraphicsQuality,
   MapModeId,
   PlayerIndex,
   PlayerKeyBindings,
   SkillId,
   TankSkinId,
   TntBarrelsOption,
+  TouchCustomOffsets,
   TouchScheme,
 } from '../types/gameTypes';
 
@@ -305,6 +307,35 @@ export class SettingsManager {
     this.save();
   }
 
+  setTouchHaptics(enabled: boolean): void {
+    this.settings.touchHaptics = enabled;
+    this.save();
+  }
+
+  setGraphicsQuality(quality: GraphicsQuality): void {
+    this.settings.graphicsQuality = quality === 'low' ? 'low' : 'high';
+    this.save();
+  }
+
+  setTouchCustomOffset(
+    key: keyof TouchCustomOffsets,
+    dx: number,
+    dy: number,
+  ): void {
+    const next: TouchCustomOffsets = { ...(this.settings.touchCustomOffsets ?? {}) };
+    next[key] = {
+      dx: Math.round(Math.max(-360, Math.min(360, dx))),
+      dy: Math.round(Math.max(-360, Math.min(360, dy))),
+    };
+    this.settings.touchCustomOffsets = next;
+    this.save();
+  }
+
+  resetTouchCustomOffsets(): void {
+    this.settings.touchCustomOffsets = {};
+    this.save();
+  }
+
   resetTouchSettingsToDefault(): void {
     this.settings.touchScheme = DEFAULT_SETTINGS.touchScheme;
     this.settings.touchSensitivity = DEFAULT_SETTINGS.touchSensitivity;
@@ -312,6 +343,8 @@ export class SettingsManager {
     this.settings.touchButtonScale = DEFAULT_SETTINGS.touchButtonScale;
     this.settings.touchFloatingStick = DEFAULT_SETTINGS.touchFloatingStick;
     this.settings.touchSwapHands = DEFAULT_SETTINGS.touchSwapHands;
+    this.settings.touchHaptics = DEFAULT_SETTINGS.touchHaptics;
+    this.settings.touchCustomOffsets = {};
     this.save();
   }
 
@@ -571,6 +604,31 @@ export class SettingsManager {
       }
       if (typeof parsed.touchSwapHands === 'boolean') {
         merged.touchSwapHands = parsed.touchSwapHands;
+      }
+      if (typeof parsed.touchHaptics === 'boolean') {
+        merged.touchHaptics = parsed.touchHaptics;
+      }
+      if (parsed.graphicsQuality === 'low' || parsed.graphicsQuality === 'high') {
+        merged.graphicsQuality = parsed.graphicsQuality;
+      }
+      if (parsed.touchCustomOffsets && typeof parsed.touchCustomOffsets === 'object') {
+        const clean: TouchCustomOffsets = {};
+        for (const k of ['stick', 'fire', 'rev'] as const) {
+          const item = parsed.touchCustomOffsets[k];
+          if (
+            item &&
+            typeof item.dx === 'number' &&
+            Number.isFinite(item.dx) &&
+            typeof item.dy === 'number' &&
+            Number.isFinite(item.dy)
+          ) {
+            clean[k] = {
+              dx: Math.max(-360, Math.min(360, item.dx)),
+              dy: Math.max(-360, Math.min(360, item.dy)),
+            };
+          }
+        }
+        merged.touchCustomOffsets = clean;
       }
       if (Array.isArray(parsed.playerColors) && parsed.playerColors.length === 4) {
         merged.playerColors = [...parsed.playerColors] as [string, string, string, string];

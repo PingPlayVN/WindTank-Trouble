@@ -349,12 +349,12 @@ export class OnlineLobbyScene extends Phaser.Scene {
         .setOrigin(0.5, 0.5);
 
       const copyCodeBtn = createArcadeButton(this, {
-        x: cx - 96,
+        x: cx - 134,
         y: cy - 22,
-        width: 180,
+        width: 124,
         height: 44,
-        label: '📋 CHÉP MÃ PHÒNG',
-        fontSize: 13.5,
+        label: '📋 CHÉP MÃ',
+        fontSize: 12.5,
         fillColor: 0xe3f2fd,
         hoverColor: 0xbbdefb,
         textColor: '#0D47A1',
@@ -364,18 +364,49 @@ export class OnlineLobbyScene extends Phaser.Scene {
       });
 
       const copyLinkBtn = createArcadeButton(this, {
-        x: cx + 96,
+        x: cx,
         y: cy - 22,
-        width: 180,
+        width: 128,
         height: 44,
-        label: '🔗 CHÉP LINK MỜI',
-        fontSize: 13.5,
+        label: '🔗 CHÉP LINK',
+        fontSize: 12.5,
         fillColor: 0xe8f5e9,
         hoverColor: 0xc8e6c9,
         textColor: '#1B5E20',
         onClick: () => {
           const link = peerMultiplayer.getInviteLink();
           this.copyToClipboard(link, 'Đã chép Link Mời vào bộ nhớ tạm! Gửi ngay cho bạn bè.');
+        },
+      });
+
+      const quickShareBtn = createArcadeButton(this, {
+        x: cx + 134,
+        y: cy - 22,
+        width: 124,
+        height: 44,
+        label: '📤 MỜI NHANH',
+        fontSize: 12.5,
+        fillColor: 0xfff3e0,
+        hoverColor: 0xffe0b2,
+        textColor: '#E65100',
+        onClick: () => {
+          const link = peerMultiplayer.getInviteLink();
+          const nav = navigator as Navigator & {
+            share?: (data: { title?: string; text?: string; url?: string }) => Promise<void>;
+          };
+          if (typeof nav.share === 'function') {
+            nav
+              .share({
+                title: `Đấu WindTank Trouble (${st.formattedCode})`,
+                text: `Vào phòng ${st.formattedCode} bắn xe tăng WindTank cùng mình nhé!`,
+                url: link,
+              })
+              .catch(() => {
+                this.copyToClipboard(link, 'Đã chép Link Mời vào bộ nhớ tạm!');
+              });
+          } else {
+            this.copyToClipboard(link, 'Đã chép Link Mời vào bộ nhớ tạm! Gửi ngay cho bạn bè.');
+          }
         },
       });
 
@@ -398,7 +429,7 @@ export class OnlineLobbyScene extends Phaser.Scene {
           cx,
           cy + 134,
           'Cách mời bạn bè đấu 1vs1 miễn phí:\n' +
-            '1. Bấm "CHÉP MÃ PHÒNG" hoặc "CHÉP LINK MỜI" gửi qua Zalo / Discord / Messenger.\n' +
+            '1. Bấm "MỜI NHANH" hoặc "CHÉP LINK" gửi qua Zalo / Discord / Messenger.\n' +
             '2. Bạn bè mở Link (hoặc nhập mã WT-XXXX) → bấm SẴN SÀNG.\n' +
             '3. Chủ Phòng tuỳ chỉnh Bản Đồ / Luật Chơi và bấm BẮT ĐẦU ĐẤU!',
           {
@@ -419,6 +450,7 @@ export class OnlineLobbyScene extends Phaser.Scene {
         codeTxt,
         copyCodeBtn.container,
         copyLinkBtn.container,
+        quickShareBtn.container,
         regenBtn.container,
         guideTxt,
       ]);

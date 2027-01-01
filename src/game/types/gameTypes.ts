@@ -12,6 +12,14 @@ export type TntBarrelsOption = 'auto' | 'on' | 'off';
 
 export type TouchScheme = 'vector_stick' | 'dual_pad';
 
+export type GraphicsQuality = 'high' | 'low';
+
+export interface TouchCustomOffsets {
+  stick?: { dx: number; dy: number };
+  fire?: { dx: number; dy: number };
+  rev?: { dx: number; dy: number };
+}
+
 export type NetworkRole = 'offline' | 'host' | 'guest';
 
 export type TankSkinId =
@@ -185,6 +193,9 @@ export interface GameSettings {
   touchButtonScale: number; // 0.80 .. 1.25 (1.0 = 100% button size)
   touchFloatingStick: boolean;
   touchSwapHands: boolean;
+  touchHaptics: boolean;
+  touchCustomOffsets?: TouchCustomOffsets;
+  graphicsQuality: GraphicsQuality;
   soundEnabled: boolean;
   masterVolume: number;
   screenShake: boolean;

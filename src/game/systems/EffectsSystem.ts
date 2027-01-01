@@ -177,11 +177,17 @@ export class EffectsSystem implements EffectsRenderContext {
       .setDepth(20);
   }
 
+  private isLowGraphics(): boolean {
+    return settingsManager.getSettings().graphicsQuality === 'low';
+  }
+
   stampTreadMark(worldX: number, worldY: number, angleRad: number): void {
+    if (this.isLowGraphics()) return;
     stampTreadMarkEffect(this, worldX, worldY, angleRad);
   }
 
   emitExhaustPuff(worldX: number, worldY: number): void {
+    if (this.isLowGraphics()) return;
     emitExhaustPuffEffect(this, worldX, worldY);
   }
 
@@ -190,10 +196,12 @@ export class EffectsSystem implements EffectsRenderContext {
   }
 
   emitGatlingMuzzle(worldX: number, worldY: number, angleRad: number): void {
+    if (this.isLowGraphics() && Math.random() < 0.5) return;
     emitGatlingMuzzleEffect(this, worldX, worldY, angleRad);
   }
 
   emitWallBounce(worldX: number, worldY: number): void {
+    if (this.isLowGraphics() && Math.random() < 0.5) return;
     emitWallBounceEffect(this, worldX, worldY);
   }
 

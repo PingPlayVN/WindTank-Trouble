@@ -70,6 +70,9 @@ export class UIScene extends Phaser.Scene {
   private centerBannerContainer!: Phaser.GameObjects.Container;
   private centerBannerBg!: Phaser.GameObjects.Graphics;
   private centerBannerText!: Phaser.GameObjects.Text;
+  private killFeedText: Phaser.GameObjects.Text | null = null;
+  private killFeedTimer: Phaser.Time.TimerEvent | null = null;
+  private touchEditBar: Phaser.GameObjects.Container | null = null;
 
   private pauseModalContainer: Phaser.GameObjects.Container | null = null;
   private settingsModal: SettingsModal | null = null;
@@ -145,12 +148,15 @@ export class UIScene extends Phaser.Scene {
     const onFight = () => this.showFightFlash();
     const onResolved = (summary: RoundResultSummary) => this.showRoundOutcomeBanner(summary);
     const onPauseChanged = (paused: boolean) => this.syncPauseModal(paused);
+    const onKillFeed = (ev: { text: string; colorHex?: string }) =>
+      this.showKillFeedToast(ev.text, ev.colorHex);
 
     gameScene.events.on('hud-sync', onHudSync);
     gameScene.events.on('countdown-step', onCountdown);
     gameScene.events.on('fight-start', onFight);
     gameScene.events.on('round-resolved', onResolved);
     gameScene.events.on('pause-changed', onPauseChanged);
+    gameScene.events.on('kill-feed', onKillFeed);
 
     if (gameScene.scene.isActive()) {
       const snap = gameScene.getHudSnapshot();
@@ -168,6 +174,11 @@ export class UIScene extends Phaser.Scene {
       gameScene.events.off('fight-start', onFight);
       gameScene.events.off('round-resolved', onResolved);
       gameScene.events.off('pause-changed', onPauseChanged);
+      gameScene.events.off('kill-feed', onKillFeed);
+      this.killFeedTimer?.remove();
+      this.killFeedTimer = null;
+      this.touchEditBar?.destroy(true);
+      this.touchEditBar = null;
       this.touchOverlay?.destroy();
       this.touchOverlay = null;
       this.fsControls?.destroy();
@@ -990,6 +1001,99 @@ export class UIScene extends Phaser.Scene {
     });
   }
 
+  private showKillFeedToast(text: string, colorHex = '#FFFFFF'): void {
+    if (!this.killFeedText) {
+      this.killFeedText = this.add
+        .text(DESIGN_WIDTH / 2, 68, '', {
+          fontFamily: "'Segoe UI', 'Inter', sans-serif",
+          fontSize: '13px',
+          fontStyle: '900',
+          color: colorHex,
+          backgroundColor: 'rgba(17, 19, 24, 0.84)',
+          padding: { x: 12, y: 5 },
+          stroke: '#000000',
+          strokeThickness: 2,
+        })
+        .setOrigin(0.5, 0.5)
+        .setDepth(55);
+    }
+    this.killFeedTimer?.remove();
+    this.tweens.killTweensOf(this.killFeedText);
+    this.killFeedText
+      .setText(text)
+      .setColor(colorHex)
+      .setVisible(true)
+      .setAlpha(1);
+    this.killFeedTimer = this.time.delayedCall(2200, () => {
+      if (!this.killFeedText) return;
+      this.tweens.add({
+        targets: this.killFeedText,
+        alpha: 0,
+        duration: 240,
+        onComplete: () => this.killFeedText?.setVisible(false),
+      });
+    });
+  }
+
+  private openTouchLayoutEditor(): void {
+    if (!this.touchOverlay) return;
+    this.pauseModalContainer?.setVisible(false);
+    this.touchOverlay.setEditMode(true);
+
+    this.touchEditBar?.destroy(true);
+    const bar = this.add.container(DESIGN_WIDTH / 2, 42).setDepth(160);
+    this.touchEditBar = bar;
+
+    const bg = this.add.graphics();
+    bg.fillStyle(0x111318, 0.92);
+    bg.fillRoundedRect(-260, -24, 520, 48, 12);
+    bg.lineStyle(2, 0xf9a825, 0.9);
+    bg.strokeRoundedRect(-260, -24, 520, 48, 12);
+
+    const lbl = this.add
+      .text(-242, 0, '✥ KÉO CẦN GẠT / BẮN / LÙI TỚI VỊ TRÍ MỚI', {
+        fontFamily: "'Segoe UI', 'Inter', sans-serif",
+        fontSize: '12px',
+        fontStyle: '800',
+        color: '#FDE047',
+      })
+      .setOrigin(0, 0.5);
+
+    const resetBtn = createArcadeButton(this, {
+      x: 112,
+      y: 0,
+      width: 96,
+      height: 34,
+      label: 'MẶC ĐỊNH',
+      fontSize: 11.5,
+      fillColor: UI_COLORS.cardAltBg,
+      onClick: () => {
+        settingsManager.resetTouchCustomOffsets();
+        this.touchOverlay?.redraw();
+      },
+    });
+
+    const saveBtn = createArcadeButton(this, {
+      x: 212,
+      y: 0,
+      width: 82,
+      height: 34,
+      label: 'LƯU ✓',
+      fontSize: 12,
+      fillColor: 0x43a047,
+      hoverColor: 0x4caf50,
+      textColor: '#FFFFFF',
+      onClick: () => {
+        this.touchOverlay?.setEditMode(false);
+        this.touchEditBar?.destroy(true);
+        this.touchEditBar = null;
+        this.pauseModalContainer?.setVisible(true);
+      },
+    });
+
+    bar.add([bg, lbl, resetBtn.container, saveBtn.container]);
+  }
+
   private syncPauseModal(paused: boolean): void {
     if (!paused) {
       this.settingsModal?.close();
@@ -1142,6 +1246,9 @@ export class UIScene extends Phaser.Scene {
           onBindingsUpdated: () => {
             gameScene.refreshBindingsFromSettings();
             this.refreshTouchLayout();
+          },
+          onOpenTouchLayoutEditor: () => {
+            this.openTouchLayoutEditor();
           },
         });
       },
